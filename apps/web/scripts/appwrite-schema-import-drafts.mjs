@@ -1,5 +1,5 @@
 import "./load-env.mjs";
-import { Client, Databases, IndexType } from "node-appwrite";
+import { Client, IndexType, TablesDB } from "node-appwrite";
 
 const endpoint = process.env.APPWRITE_ENDPOINT || process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT;
 const projectId =
@@ -18,11 +18,14 @@ if (!endpoint || !projectId || !databaseId || !apiKey) {
 
 const client = new Client();
 client.setEndpoint(endpoint).setProject(projectId).setKey(apiKey);
-const databases = new Databases(client);
+const tables = new TablesDB(client);
 
 /**
  * Collections for the catch-up import. Safe to run more than once: existing
  * collections, attributes and indexes are left as they are.
+ *
+ * Uses Appwrite's newer "tables" API, so the key needs write access to tables,
+ * columns and indexes, and read access to columns.
  */
 const collections = [
   {
@@ -82,7 +85,7 @@ async function ifMissing(label, create) {
 async function waitForAttributes(collectionId, keys) {
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const statuses = await Promise.all(
-      keys.map(async (key) => (await databases.getAttribute(databaseId, collectionId, key)).status)
+      keys.map(async (key) => (await tables.getColumn(databaseId, collectionId, key)).status)
     );
     if (statuses.every((status) => status === "available")) return;
     if (statuses.includes("failed")) throw new Error(`An attribute failed to build on ${collectionId}.`);
@@ -93,15 +96,15 @@ async function waitForAttributes(collectionId, keys) {
 
 async function run() {
   for (const { id, name, existing, attributes, indexes } of collections) {
-    if (!existing) await ifMissing(id, () => databases.createCollection(databaseId, id, name));
+    if (!existing) await ifMissing(id, () => tables.createTable(databaseId, id, name));
     for (const { key, size, required } of attributes) {
       await ifMissing(`${id}.${key}`, () =>
-        databases.createStringAttribute(databaseId, id, key, size, required));
+        tables.createStringColumn(databaseId, id, key, size, required));
     }
     await waitForAttributes(id, attributes.map(({ key }) => key));
     for (const index of indexes) {
       await ifMissing(`${id} index ${index.key}`, () =>
-        databases.createIndex(databaseId, id, index.key, IndexType.Key, index.attributes));
+        tables.createIndex(databaseId, id, index.key, IndexType.Key, index.attributes));
     }
   }
   console.log("\nCatch-up import collections are ready.");
