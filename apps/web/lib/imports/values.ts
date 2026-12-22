@@ -39,7 +39,7 @@ export function centsToAmount(cents: number): string {
  * banks). Unlike `new Date()`, this never guesses at an unfamiliar format.
  */
 export function parseIsoDate(value: string): string | null {
-  // Drop a trailing time, e.g. "09-03-2025 02:03:04" or "2024-08-07T01:25:10Z".
+  // Drop a trailing time, e.g. "09-03-2025 02:03:04" or "2025-03-09T02:03:04Z".
   const text = value.trim().replace(/[T\s]+\d{1,2}:\d{2}.*$/, "");
 
   let match = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
