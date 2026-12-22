@@ -4,6 +4,20 @@ type ParsedQuery = { method: string; attribute?: string; values?: unknown[] };
 
 const failure = (code: number, message: string) => Object.assign(new Error(message), { code });
 
+/** Whether a document passes a filter query, or null if the query is not a filter. */
+function matches(doc: Doc, { method, attribute = "", values = [] }: ParsedQuery): boolean | null {
+  const value = String(doc[attribute] ?? "");
+  switch (method) {
+    case "equal": return values.includes(doc[attribute]);
+    case "greaterThanEqual": return value >= String(values[0]);
+    case "lessThanEqual": return value <= String(values[0]);
+    case "contains": return values.some((part) => value.includes(String(part)));
+    case "and": return (values as ParsedQuery[]).every((query) => matches(doc, query));
+    case "or": return (values as ParsedQuery[]).some((query) => matches(doc, query));
+    default: return null;
+  }
+}
+
 export class FakeDatabases {
   readonly collections = new Map<string, Doc[]>();
   /** Set to make a write fail, e.g. to imitate a dropped connection. */
@@ -44,9 +58,7 @@ export class FakeDatabases {
     for (const query of queries.map((text) => JSON.parse(text) as ParsedQuery)) {
       const { method, attribute = "", values = [] } = query;
       const compare = (a: Doc, b: Doc) => String(a[attribute] ?? "").localeCompare(String(b[attribute] ?? ""));
-      if (method === "equal") docs = docs.filter((doc) => values.includes(doc[attribute]));
-      else if (method === "greaterThanEqual") docs = docs.filter((doc) => String(doc[attribute]) >= String(values[0]));
-      else if (method === "lessThanEqual") docs = docs.filter((doc) => String(doc[attribute]) <= String(values[0]));
+      if (matches({ $id: "", $createdAt: "" }, query) !== null) docs = docs.filter((doc) => matches(doc, query));
       else if (method === "orderAsc") docs.sort(compare);
       else if (method === "orderDesc") docs.sort((a, b) => compare(b, a));
       else if (method === "limit") limit = Number(values[0]);

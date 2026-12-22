@@ -115,6 +115,20 @@ describe("catch-up import", () => {
     expect((await look(id)).files[0]).toMatchObject({ account: "Spend", accountSure: true });
   });
 
+  it("skips transactions stored with older DD/MM/YYYY dates", async () => {
+    const old = [["01/07/2024", "Coffee", "-5.00"], ["01/07/2024", "Coffee", "-5.00"], ["02/07/2024", "Salary", "100.00"], ["03/07/2024", "Rent", "-50.00"], ["03/07/2023", "Rent", "-50.00"]];
+    for (const [i, [date, description, amount]] of old.entries()) {
+      await db.createDocument("db", "transactions", `old${i}`, {
+        workspace_id: "ws1", import_id: "old", date, description, amount, source_account: "Spend", source_owner: "Joint",
+      });
+    }
+    const id = await newDraft();
+    await drop(id, "transactions.csv", JULY_AUGUST);
+    const result = await look(id);
+    expect(result.files[0]).toMatchObject({ account: "Spend", accountSure: true });
+    expect(result.saveCount).toBe(1);
+  });
+
   it("counts two overlapping files in one drop once", async () => {
     const id = await newDraft();
     await drop(id, "a.csv", JULY);

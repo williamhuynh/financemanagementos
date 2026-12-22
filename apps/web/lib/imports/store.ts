@@ -154,13 +154,16 @@ export async function loadStored(
 ): Promise<SourceRows[]> {
   const docs = await listAll(ctx.databases, ctx.config.databaseId, COLLECTIONS.TRANSACTIONS, [
     Query.equal("workspace_id", ctx.workspaceId),
-    Query.greaterThanEqual("date", from),
-    Query.lessThanEqual("date", to),
+    // Imports before 2026 stored DD/MM/YYYY, which a text range cannot match.
+    Query.or([
+      Query.and([Query.greaterThanEqual("date", from), Query.lessThanEqual("date", to)]),
+      Query.contains("date", ["/"]),
+    ]),
   ]);
   const byAccount = new Map<string, SourceRows>();
   for (const doc of docs) {
     const row = toComparable(doc);
-    if (!row || ignoreImportIds.has(String(doc.import_id))) continue;
+    if (!row || row.date < from || row.date > to || ignoreImportIds.has(String(doc.import_id))) continue;
     const account = accountOf(doc);
     const group = byAccount.get(account) ?? { account, rows: [] };
     group.rows.push(row);
@@ -172,8 +175,11 @@ export async function loadStored(
 /** Recent transactions, used for the account list and past category choices. */
 export async function loadRecent(ctx: DraftContext): Promise<{ accounts: Account[]; past: PastTransaction[] }> {
   const docs = await listAll(ctx.databases, ctx.config.databaseId, COLLECTIONS.TRANSACTIONS, [
-    Query.equal("workspace_id", ctx.workspaceId), Query.orderDesc("date"),
+    Query.equal("workspace_id", ctx.workspaceId), Query.orderDesc("$createdAt"),
   ], RECENT_LIMIT);
+  // Newest first by real date, because older rows are stored as DD/MM/YYYY.
+  const dateOf = (doc: Document) => parseIsoDate(String(doc.date ?? "")) ?? "";
+  docs.sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
   const accounts = new Map<string, Account>();
   const past: PastTransaction[] = [];
   for (const doc of docs) {
