@@ -6,11 +6,11 @@ import { COLLECTIONS } from "../../../lib/collection-names";
 import { parseHeaderMap } from "../../../lib/import-presets";
 import { rateLimit, DATA_RATE_LIMITS } from "../../../lib/rate-limit";
 import { validateBody, SuggestMappingSchema } from "../../../lib/validations";
+import { askText } from "../../../lib/ai/extract";
+import { isAiConfigured } from "../../../lib/ai/openrouter";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 
 type MappingKey =
   | "ignore"
@@ -74,11 +74,7 @@ export async function POST(request: Request) {
     const { databases, config, workspaceId, user } = ctx;
     await requireWorkspacePermission(workspaceId, user.$id, "write");
 
-    const openRouterKey = process.env.OPENROUTER_API_KEY;
-    const openRouterModel =
-      process.env.OPENROUTER_MODEL ?? "xiaomi/mimo-v2-flash:free";
-
-    if (!openRouterKey) {
+    if (!isAiConfigured()) {
       return NextResponse.json(
         { error: "OpenRouter API key not configured." },
         { status: 502 }
@@ -178,33 +174,7 @@ export async function POST(request: Request) {
         : []),
     ].join("\n");
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-    const response = await fetch(OPENROUTER_ENDPOINT, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${openRouterKey}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": appUrl,
-        "X-Title": "Finance Mgmt Tool",
-      },
-      body: JSON.stringify({
-        model: openRouterModel,
-        temperature: 0.1,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`OpenRouter request failed: ${response.status}`);
-    }
-
-    const payload = (await response.json()) as {
-      choices?: { message?: { content?: string } }[];
-    };
-    const content = payload.choices?.[0]?.message?.content ?? "";
+    const content = await askText({ system: systemPrompt, user: userPrompt, temperature: 0.1 });
     const llmResult = extractJsonObject(content);
 
     if (!llmResult) {

@@ -4,10 +4,10 @@ import { requireWorkspacePermission } from "../../../../lib/workspace-guard";
 import { rateLimit, DATA_RATE_LIMITS } from "../../../../lib/rate-limit";
 import { validateBody, CashLogProcessSchema } from "../../../../lib/validations";
 import { writeAuditLog, getClientIp } from "../../../../lib/audit";
+import { askText } from "../../../../lib/ai/extract";
+import { isAiConfigured } from "../../../../lib/ai/openrouter";
 
 export const dynamic = "force-dynamic";
-
-const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 
 type ParsedItem = {
   description: string;
@@ -30,9 +30,7 @@ function extractJsonArray(text: string): unknown[] | null {
 async function parseAndCategorize(
   logText: string,
   isIncome: boolean,
-  categories: string[],
-  apiKey: string,
-  model: string
+  categories: string[]
 ): Promise<ParsedItem[]> {
   const systemPrompt = `You are a financial transaction parser. Parse free-text expense/income logs into individual transactions.
 
@@ -60,34 +58,13 @@ Available categories: ${categories.join(", ")}
 
 Return JSON array of parsed items.`;
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-  const response = await fetch(OPENROUTER_ENDPOINT, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      "HTTP-Referer": appUrl,
-      "X-Title": "Finance Mgmt Tool - Cash Log"
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.2,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt }
-      ]
-    })
-  });
-
-  if (!response.ok) {
-    console.error("OpenRouter request failed:", response.status);
+  let content: string;
+  try {
+    content = await askText({ system: systemPrompt, user: userPrompt, temperature: 0.2 });
+  } catch (error) {
+    console.error("Cash log parsing failed:", error instanceof Error ? error.message : "unknown error");
     return fallbackParse(logText, isIncome, categories);
   }
-
-  const payload = (await response.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
-  const content = payload.choices?.[0]?.message?.content ?? "";
   const parsed = extractJsonArray(content);
 
   if (!parsed || parsed.length === 0) {
@@ -244,8 +221,6 @@ export async function POST(request: Request) {
     // Check admin permission (processing cash logs is an admin operation)
     await requireWorkspacePermission(workspaceId, user.$id, 'admin');
 
-    const openRouterKey = process.env.OPENROUTER_API_KEY;
-    const openRouterModel = process.env.OPENROUTER_MODEL ?? "xiaomi/mimo-v2-flash:free";
     const body = await request.json();
 
     const parsed = validateBody(CashLogProcessSchema, body);
@@ -287,13 +262,11 @@ export async function POST(request: Request) {
         let items: ParsedItem[];
 
         try {
-          if (openRouterKey) {
+          if (isAiConfigured()) {
             items = await parseAndCategorize(
               logText,
               isIncome,
-              categories,
-              openRouterKey,
-              openRouterModel
+              categories
             );
           } else {
             items = fallbackParse(logText, isIncome, categories);

@@ -170,6 +170,6 @@ Required env vars:
 - `SESSION_SECRET` — iron-session encryption key (min 32 chars)
 - `INVITATION_SECRET` — HMAC key for invitation token hashing
 - `OPENROUTER_API_KEY` — AI auto-categorization
-- `OPENROUTER_MODEL` — Model ID (optional, has default)
+- `OPENROUTER_EXTRACT_MODEL`, `OPENROUTER_EXTRACT_PROVIDER`, `OPENROUTER_DECISION_MODEL` — optional, have defaults
 - `WHISPER_API_KEY` — Voice transcription (optional)
 - `NEXT_PUBLIC_APP_URL` — Base URL for email links (optional, defaults to localhost)

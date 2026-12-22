@@ -64,8 +64,6 @@ export async function POST(request: Request) {
 
     const result = await extractor.extract(buffer, {
       sourceAccount: (formData.get("sourceAccount") as string) ?? undefined,
-      openRouterKey: process.env.OPENROUTER_API_KEY,
-      openRouterModel: process.env.OPENROUTER_MODEL,
     });
 
     return NextResponse.json({
