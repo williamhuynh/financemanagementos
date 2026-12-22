@@ -40,7 +40,7 @@ Exporting "the last 12 months" from every bank must always be safe.
 | Job | Model |
 |---|---|
 | Read PDF text and screenshots; map unfamiliar CSV columns | `deepseek/deepseek-v4.1-flash-1214` |
-| Choose from known options: file's account, screenshot's asset, category, possible duplicate | `typesafe/jev-1.13` |
+| Choose from known options: file's account, screenshot's asset, category, possible duplicate | Latest Jev (`~typesafe/jev-latest`) |
 
 - `lib/ai/extract.ts` wraps DeepSeek through chat completions. Output is validated with Zod.
 - `lib/ai/decide.ts` wraps Jev. Jev is a decision model: it takes state plus typed questions and returns typed answers with probabilities. It uses OpenRouter's Decisions API (`POST https://openrouter.ai/api/v1/decisions`), **not** chat completions, so it needs its own client.
@@ -49,12 +49,13 @@ Exporting "the last 12 months" from every bank must always be safe.
 - Every request to both models sets `provider: { zdr: true, data_collection: "deny" }`, so only endpoints listed as zero data retention are used. OpenRouter can also route to "Safety Retention" endpoints, which may keep data for abuse checks; the account's privacy setting must be **ZDR only** to exclude them.
 - DeepSeek requests also set `provider.require_parameters: true` with structured output, because not every endpoint supports it.
 - Every Jev choice includes a "none of these" option. Answers under a confidence threshold become review questions.
-- Model IDs come from `OPENROUTER_MODEL` and a new `OPENROUTER_DECISION_MODEL`, defaulting to the models above. A value already set for `OPENROUTER_MODEL` in deployment overrides the default and must be updated.
+- Model IDs come from `OPENROUTER_EXTRACT_MODEL` and `OPENROUTER_DECISION_MODEL`, defaulting to the models above. The old `OPENROUTER_MODEL` is no longer read, so a stale deployment value cannot override them.
+- DeepSeek requests are pinned to one zero-retention provider (`OPENROUTER_EXTRACT_PROVIDER`, default Fireworks).
 - The free-model default is removed everywhere, because these requests contain financial data.
 
 ## Processing
 
-**CSV:** parse on the server with Papa Parse, fingerprint the layout, reuse a remembered mapping or ask DeepSeek for one, then parse all rows in code. A balance column gives the latest balance.
+**CSV and Excel:** parse on the server (Papa Parse, read-excel-file), fingerprint the layout, reuse a remembered mapping, else recognise the columns in code, else ask DeepSeek, then parse all rows in code. In a workbook only the sheet that holds transactions is read, and the others are named on screen. A balance column gives the latest balance.
 
 **PDF:** extract text as today, but also return opening and closing balances. Check that opening balance plus transactions equals closing balance, allowing for the reversed sign on credit cards. A mismatch is shown as a warning on that file.
 
@@ -69,7 +70,7 @@ A layout fingerprint identifies the bank's format, not the account: two accounts
 - Match on account, ISO date, amount in cents and normalised description.
 - Compare **counts**, not presence. Two identical coffees on one day are both real; if one is already stored, one is new.
 - Across overlapping files in the same batch, use the highest count from any one file, not the sum.
-- Same account, date and amount with a different description is a **possible** duplicate (CSV and PDF wording differ). Jev assesses it and it is shown for review.
+- Same account, date and amount with a different description is a **possible** duplicate (CSV and PDF wording differ). It is left out by default and shown for review.
 
 ### Categories
 
@@ -83,7 +84,7 @@ New Appwrite collections, all filtered by `workspace_id`:
 - **`import_draft_files`**: draft ID, file name, type, account, owner, extracted rows, balances, warnings, open questions.
 - **`import_memory`**: remembered answers: layout fingerprint to mapping, account hint to account, screenshot label to asset.
 
-`imports` and `asset_values` gain an optional `draft_id`, so a batch can be undone. Existing `import_presets` stay and seed layout matching.
+`imports` and `asset_values` gain an optional `draft_id`, so a batch can be undone. Existing `import_presets` stay for the manual import. Each person has one open draft at a time.
 
 Uploaded files are **not stored**. They are processed in memory and discarded; the review screen shows the browser's local copy of a screenshot. Reopening a draft on another device shows values without the image.
 

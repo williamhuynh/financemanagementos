@@ -13,6 +13,7 @@ const nextConfig = {
   // server-polyfills.ts, but this serves as a safety net.
   outputFileTracingIncludes: {
     "/api/extract": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
+    "/api/import-drafts/*/files": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
   },
 };
 

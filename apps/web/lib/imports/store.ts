@@ -1,0 +1,242 @@
+import { ID, Query, type Databases, type Models } from "node-appwrite";
+import type { ApiContext } from "../workspace-types";
+import { COLLECTIONS } from "../collection-names";
+import { DEFAULT_CATEGORY_NAMES } from "../categories";
+import type { PastTransaction } from "./categorise";
+import type { SourceRows } from "./duplicates";
+import { isStrongHint, memoryKey, type Account } from "./match-account";
+import type { BalanceCheck, ColumnMapping, ParsedRow, QuestionKind } from "./types";
+import { parseCents, parseIsoDate } from "./values";
+
+type Document = Models.Document & Record<string, unknown>;
+export type DraftContext = Pick<ApiContext, "databases" | "config" | "workspaceId"> & {
+  user: Pick<ApiContext["user"], "$id">;
+};
+
+export type DraftStatus = "open" | "committing" | "committed" | "undone";
+export type Draft = { id: string; status: DraftStatus };
+
+export type DraftFile = {
+  id: string;
+  fileName: string;
+  fileType: "csv" | "xlsx" | "pdf";
+  account: string;
+  owner: string;
+  accountSure: boolean;
+  fingerprint: string;
+  mapping: ColumnMapping | null;
+  /** Hashed hints to remember with the account once the user approves. */
+  hints: { key: string; strong: boolean }[];
+  balanceCheck: BalanceCheck;
+  questions: QuestionKind[];
+  warnings: string[];
+  /** A few raw rows, kept only while the user needs them to choose columns. */
+  sample: { headers: string[]; rows: string[][] } | null;
+  rows: ParsedRow[];
+};
+
+const PAGE_SIZE = 500;
+const RECENT_LIMIT = 2000;
+
+export const isAppwriteError = (error: unknown, code: number) =>
+  typeof error === "object" && error !== null && (error as { code?: unknown }).code === code;
+
+async function listAll(
+  databases: Databases, databaseId: string, collection: string, queries: string[], max = Infinity
+): Promise<Document[]> {
+  const all: Document[] = [];
+  while (all.length < max) {
+    const page = await databases.listDocuments(databaseId, collection, [
+      ...queries,
+      Query.limit(PAGE_SIZE),
+      ...(all.length ? [Query.cursorAfter(all[all.length - 1].$id)] : []),
+    ]);
+    all.push(...(page.documents as Document[]));
+    if (page.documents.length < PAGE_SIZE) break;
+  }
+  return all;
+}
+
+/* ── Drafts ─────────────────────────────────────────────── */
+
+const toDraft = (doc: Document): Draft => ({ id: doc.$id, status: doc.status as DraftStatus });
+
+/** The user's unfinished import, if any. Each person has at most one. */
+export async function findOpenDraft({ databases, config, workspaceId, user }: DraftContext) {
+  const { documents } = await databases.listDocuments(config.databaseId, COLLECTIONS.IMPORT_DRAFTS, [
+    Query.equal("workspace_id", workspaceId),
+    Query.equal("created_by", user.$id),
+    Query.equal("status", ["open", "committing"]),
+    Query.orderDesc("$createdAt"),
+    Query.limit(1),
+  ]);
+  return documents[0] ? toDraft(documents[0] as Document) : null;
+}
+
+export async function createDraft({ databases, config, workspaceId, user }: DraftContext): Promise<Draft> {
+  const doc = await databases.createDocument(config.databaseId, COLLECTIONS.IMPORT_DRAFTS, ID.unique(), {
+    workspace_id: workspaceId, created_by: user.$id, status: "open",
+  });
+  return toDraft(doc as Document);
+}
+
+/** Look up a draft in this workspace. Anything else, including other workspaces, is null. */
+export async function getDraft({ databases, config, workspaceId }: DraftContext, id: string) {
+  const { documents } = await databases.listDocuments(config.databaseId, COLLECTIONS.IMPORT_DRAFTS, [
+    Query.equal("$id", id), Query.equal("workspace_id", workspaceId), Query.limit(1),
+  ]);
+  return documents[0] ? toDraft(documents[0] as Document) : null;
+}
+
+export async function setDraftStatus({ databases, config }: DraftContext, id: string, status: DraftStatus) {
+  await databases.updateDocument(config.databaseId, COLLECTIONS.IMPORT_DRAFTS, id, { status });
+}
+
+/* ── Files ──────────────────────────────────────────────── */
+
+export async function listDraftFiles(ctx: DraftContext, draftId: string): Promise<DraftFile[]> {
+  const docs = await listAll(ctx.databases, ctx.config.databaseId, COLLECTIONS.IMPORT_DRAFT_FILES, [
+    Query.equal("workspace_id", ctx.workspaceId), Query.equal("draft_id", draftId), Query.orderAsc("$createdAt"),
+  ]);
+  return docs.map((doc) => ({
+    id: doc.$id,
+    fileName: String(doc.file_name),
+    fileType: doc.file_type as DraftFile["fileType"],
+    account: String(doc.account ?? ""),
+    owner: String(doc.owner ?? ""),
+    ...(JSON.parse(String(doc.details)) as Omit<DraftFile, "id" | "fileName" | "fileType" | "account" | "owner" | "rows">),
+    rows: JSON.parse(String(doc.rows)) as ParsedRow[],
+  }));
+}
+
+function fileData({ id: _id, fileName, fileType, account, owner, rows, ...details }: DraftFile) {
+  return {
+    file_name: fileName, file_type: fileType, account, owner,
+    details: JSON.stringify(details), rows: JSON.stringify(rows),
+  };
+}
+
+export async function addDraftFile(ctx: DraftContext, draftId: string, file: Omit<DraftFile, "id">) {
+  const id = ID.unique();
+  await ctx.databases.createDocument(ctx.config.databaseId, COLLECTIONS.IMPORT_DRAFT_FILES, id, {
+    workspace_id: ctx.workspaceId, draft_id: draftId, ...fileData({ ...file, id }),
+  });
+  return id;
+}
+
+export async function saveDraftFile(ctx: DraftContext, file: DraftFile) {
+  await ctx.databases.updateDocument(
+    ctx.config.databaseId, COLLECTIONS.IMPORT_DRAFT_FILES, file.id, fileData(file)
+  );
+}
+
+export async function deleteDraftFiles(ctx: DraftContext, ids: string[]) {
+  await Promise.all(ids.map((id) =>
+    ctx.databases.deleteDocument(ctx.config.databaseId, COLLECTIONS.IMPORT_DRAFT_FILES, id).catch((error: unknown) => {
+      if (!isAppwriteError(error, 404)) throw error;
+    })
+  ));
+}
+
+/* ── Saved transactions ─────────────────────────────────── */
+
+const accountOf = (doc: Document) => String(doc.source_account || doc.account_name || "");
+
+function toComparable(doc: Document) {
+  const amountCents = parseCents(String(doc.amount ?? ""));
+  const date = parseIsoDate(String(doc.date ?? ""));
+  return amountCents === null || !date ? null : { date, description: String(doc.description ?? ""), amountCents };
+}
+
+/** Saved transactions in a date range, grouped by account. */
+export async function loadStored(
+  ctx: DraftContext, from: string, to: string, ignoreImportIds: ReadonlySet<string> = new Set()
+): Promise<SourceRows[]> {
+  const docs = await listAll(ctx.databases, ctx.config.databaseId, COLLECTIONS.TRANSACTIONS, [
+    Query.equal("workspace_id", ctx.workspaceId),
+    Query.greaterThanEqual("date", from),
+    Query.lessThanEqual("date", to),
+  ]);
+  const byAccount = new Map<string, SourceRows>();
+  for (const doc of docs) {
+    const row = toComparable(doc);
+    if (!row || ignoreImportIds.has(String(doc.import_id))) continue;
+    const account = accountOf(doc);
+    const group = byAccount.get(account) ?? { account, rows: [] };
+    group.rows.push(row);
+    byAccount.set(account, group);
+  }
+  return [...byAccount.values()];
+}
+
+/** Recent transactions, used for the account list and past category choices. */
+export async function loadRecent(ctx: DraftContext): Promise<{ accounts: Account[]; past: PastTransaction[] }> {
+  const docs = await listAll(ctx.databases, ctx.config.databaseId, COLLECTIONS.TRANSACTIONS, [
+    Query.equal("workspace_id", ctx.workspaceId), Query.orderDesc("date"),
+  ], RECENT_LIMIT);
+  const accounts = new Map<string, Account>();
+  const past: PastTransaction[] = [];
+  for (const doc of docs) {
+    const name = accountOf(doc);
+    if (name && name !== "Unassigned" && !accounts.has(name)) {
+      accounts.set(name, { name, owner: String(doc.source_owner || "Joint") });
+    }
+    const row = toComparable(doc);
+    if (row && !doc.needs_review) past.push({ ...row, category: String(doc.category_name ?? "") });
+  }
+  return { accounts: [...accounts.values()].sort((a, b) => a.name.localeCompare(b.name)), past };
+}
+
+export async function loadCategories(ctx: DraftContext): Promise<string[]> {
+  const docs = await listAll(ctx.databases, ctx.config.databaseId, COLLECTIONS.CATEGORIES, [
+    Query.equal("workspace_id", ctx.workspaceId),
+  ]);
+  const names = docs.map((doc) => String(doc.name ?? "").trim()).filter(Boolean);
+  return names.length ? names : [...DEFAULT_CATEGORY_NAMES];
+}
+
+/* ── Memory ─────────────────────────────────────────────── */
+
+/** One document per workspace and key, so remembering twice cannot create two. */
+const memoryId = (workspaceId: string, key: string) => memoryKey(workspaceId, key).slice(0, 36);
+
+async function recall<T>({ databases, config, workspaceId }: DraftContext, key: string): Promise<T | null> {
+  try {
+    const doc = await databases.getDocument(config.databaseId, COLLECTIONS.IMPORT_MEMORY, memoryId(workspaceId, key));
+    return JSON.parse(String((doc as Document).value)) as T;
+  } catch (error) {
+    if (isAppwriteError(error, 404)) return null;
+    throw error;
+  }
+}
+
+async function remember({ databases, config, workspaceId }: DraftContext, key: string, value: unknown) {
+  const id = memoryId(workspaceId, key);
+  const data = { workspace_id: workspaceId, value: JSON.stringify(value) };
+  try {
+    await databases.updateDocument(config.databaseId, COLLECTIONS.IMPORT_MEMORY, id, data);
+  } catch (error) {
+    if (!isAppwriteError(error, 404)) throw error;
+    await databases.createDocument(config.databaseId, COLLECTIONS.IMPORT_MEMORY, id, data);
+  }
+}
+
+export const recallAccounts = async (ctx: DraftContext, key: string) => (await recall<Account[]>(ctx, key)) ?? [];
+export const recallMapping = (ctx: DraftContext, fingerprint: string) =>
+  recall<ColumnMapping>(ctx, memoryKey("layout", fingerprint));
+
+export function makeHint(kind: "number" | "file", value: string) {
+  return { key: memoryKey(kind, value), strong: kind === "number" || isStrongHint(value) };
+}
+
+/** Learn from approved files only, so a wrong guess is never reinforced. */
+export async function rememberFile(ctx: DraftContext, file: DraftFile) {
+  if (file.mapping && file.fingerprint) {
+    await remember(ctx, memoryKey("layout", file.fingerprint), file.mapping);
+  }
+  const account: Account = { name: file.account, owner: file.owner };
+  for (const { key, strong } of file.hints) {
+    const others = strong ? [] : (await recallAccounts(ctx, key)).filter((item) => item.name !== account.name);
+    await remember(ctx, key, [...others, account]);
+  }
+}

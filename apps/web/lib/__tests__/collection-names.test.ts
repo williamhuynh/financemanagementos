@@ -15,6 +15,9 @@ describe("COLLECTIONS", () => {
       "CASH_LOGS",
       "TRANSFER_PAIRS",
       "IMPORT_PRESETS",
+      "IMPORT_DRAFTS",
+      "IMPORT_DRAFT_FILES",
+      "IMPORT_MEMORY",
     ] as const;
 
     for (const key of required) {

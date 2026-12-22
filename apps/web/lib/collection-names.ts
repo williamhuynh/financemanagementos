@@ -10,6 +10,9 @@ export const COLLECTIONS = {
   CASH_LOGS: 'cash_logs',
   TRANSFER_PAIRS: 'transfer_pairs',
   IMPORT_PRESETS: 'import_presets',
+  IMPORT_DRAFTS: 'import_drafts',
+  IMPORT_DRAFT_FILES: 'import_draft_files',
+  IMPORT_MEMORY: 'import_memory',
   AUDIT_LOGS: 'audit_logs',
   SUGGESTIONS: 'suggestions',
 } as const;

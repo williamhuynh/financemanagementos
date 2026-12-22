@@ -10,6 +10,8 @@
 
 **Design:** `docs/plans/2026-12-22-catch-up-import-design.md`
 
+**Status:** Built. File names and details changed along the way; the design document and code are current.
+
 **Conventions:** Run commands from `apps/web/` (install with `npm ci` at the repo root). Follow `CLAUDE.md`: `getApiContext`, `requireWorkspacePermission`, `COLLECTIONS.*`, `apiFetch`, `{ error }` responses, ISO dates in storage, "Transactions" in UI text. Each task is TDD: write the test, see it fail, implement, see it pass, commit.
 
 ---
