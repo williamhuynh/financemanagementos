@@ -191,15 +191,19 @@ function AccountPicker({ file, accounts, ownerOptions, disabled, onChange, label
 }
 
 function SignQuestion({ file, disabled, onChange }: Props) {
-  const example = file.rows.find((row) => !row.invalid && row.amountCents > 0);
+  const usable = file.rows.filter((row) => !row.invalid && row.amountCents !== 0);
+  const example = usable.find((row) => row.amountCents > 0) ?? usable[0];
+  if (!example) return null;
+  // The answer is about this example, so turn it into what positive amounts mean.
+  const answer = (direction: "in" | "out") => {
+    const other = direction === "in" ? "out" : "in";
+    onChange({ positiveMeans: example.amountCents > 0 ? direction : other });
+  };
   return (
     <div className="catch-up-question">
-      <span>
-        {example ? `Is "${example.description}" for ${formatAmount(example.amountCents)} money out or money in?`
-          : "Are positive amounts money out or money in?"}
-      </span>
-      <button className="secondary-btn" type="button" disabled={disabled} onClick={() => onChange({ positiveMeans: "out" })}>Money out</button>
-      <button className="secondary-btn" type="button" disabled={disabled} onClick={() => onChange({ positiveMeans: "in" })}>Money in</button>
+      <span>Is &quot;{example.description}&quot; for {formatAmount(Math.abs(example.amountCents))} money out or money in?</span>
+      <button className="secondary-btn" type="button" disabled={disabled} onClick={() => answer("out")}>Money out</button>
+      <button className="secondary-btn" type="button" disabled={disabled} onClick={() => answer("in")}>Money in</button>
     </div>
   );
 }

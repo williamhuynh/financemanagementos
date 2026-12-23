@@ -76,6 +76,18 @@ describe("CatchUpClient", () => {
     expect(await screen.findByText("Removed 1 transaction.")).toBeInTheDocument();
   });
 
+  it.each([
+    [-500, "Money out", "in"], [-500, "Money in", "out"], [500, "Money out", "out"], [500, "Money in", "in"],
+  ])("asks which way %i goes, and %s means positive is %s", async (amountCents, button, positiveMeans) => {
+    files = [reviewFile({ questions: ["sign"], rows: [{ ...reviewFile().rows[0], amountCents }] })];
+    render(<CatchUpClient ownerOptions={["Joint"]} />);
+    expect(await screen.findByText('Is "Coffee" for 5.00 money out or money in?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    await waitFor(() => expect(calls()).toContain("PATCH /api/import-drafts/d1"));
+    const patch = vi.mocked(apiFetch).mock.calls.find(([, init]) => init?.method === "PATCH");
+    expect(JSON.parse(String(patch![1]!.body))).toEqual({ fileId: "f1", positiveMeans });
+  });
+
   it("says so when everything is already saved", async () => {
     files = [reviewFile({ rows: [{ ...reviewFile().rows[0], state: "duplicate", include: false }] })];
     render(<CatchUpClient ownerOptions={["Joint"]} />);
