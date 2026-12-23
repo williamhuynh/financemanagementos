@@ -5,6 +5,7 @@ import { DEFAULT_CATEGORY_NAMES } from "../categories";
 import type { PastTransaction } from "./categorise";
 import type { SourceRows } from "./duplicates";
 import { isStrongHint, memoryKey, type Account } from "./match-account";
+import type { SignVote } from "./sign";
 import type { BalanceCheck, ColumnMapping, ParsedRow, QuestionKind } from "./types";
 import { parseCents, parseIsoDate } from "./values";
 
@@ -25,6 +26,8 @@ export type DraftFile = {
   accountSure: boolean;
   fingerprint: string;
   mapping: ColumnMapping | null;
+  /** What settled money in versus money out: the user, the account's last import, or detection. */
+  signFrom: "user" | "account" | "detected";
   /** Hashed hints to remember with the account once the user approves. */
   hints: { key: string; strong: boolean }[];
   balanceCheck: BalanceCheck;
@@ -172,8 +175,13 @@ export async function loadStored(
   return [...byAccount.values()];
 }
 
-/** Recent transactions, used for the account list and past category choices. */
-export async function loadRecent(ctx: DraftContext): Promise<{ accounts: Account[]; past: PastTransaction[] }> {
+/**
+ * Recent transactions: the accounts they belong to, all of them as `history`,
+ * and as `past` those with a category the user has accepted.
+ */
+export async function loadRecent(ctx: DraftContext): Promise<{
+  accounts: Account[]; past: PastTransaction[]; history: PastTransaction[];
+}> {
   const docs = await listAll(ctx.databases, ctx.config.databaseId, COLLECTIONS.TRANSACTIONS, [
     Query.equal("workspace_id", ctx.workspaceId), Query.orderDesc("$createdAt"),
   ], RECENT_LIMIT);
@@ -182,15 +190,19 @@ export async function loadRecent(ctx: DraftContext): Promise<{ accounts: Account
   docs.sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
   const accounts = new Map<string, Account>();
   const past: PastTransaction[] = [];
+  const history: PastTransaction[] = [];
   for (const doc of docs) {
     const name = accountOf(doc);
     if (name && name !== "Unassigned" && !accounts.has(name)) {
       accounts.set(name, { name, owner: String(doc.source_owner || "Joint") });
     }
     const row = toComparable(doc);
-    if (row && !doc.needs_review) past.push({ ...row, category: String(doc.category_name ?? "") });
+    if (!row) continue;
+    const transaction = { ...row, category: String(doc.category_name ?? "") };
+    history.push(transaction);
+    if (!doc.needs_review) past.push(transaction);
   }
-  return { accounts: [...accounts.values()].sort((a, b) => a.name.localeCompare(b.name)), past };
+  return { accounts: [...accounts.values()].sort((a, b) => a.name.localeCompare(b.name)), past, history };
 }
 
 export async function loadCategories(ctx: DraftContext): Promise<string[]> {
@@ -231,6 +243,22 @@ export const recallAccounts = async (ctx: DraftContext, key: string) => (await r
 export const recallMapping = (ctx: DraftContext, fingerprint: string) =>
   recall<ColumnMapping>(ctx, memoryKey("layout", fingerprint));
 
+/**
+ * Whether this account's files write spending as positive amounts. Kept per
+ * account as well as layout, because two accounts can share one layout.
+ */
+const signKey = (account: string, fingerprint: string) =>
+  memoryKey("sign", JSON.stringify([account, fingerprint]));
+
+/** What the user last chose for this account, compared with the amounts as currently read. */
+export async function recallSign(
+  ctx: DraftContext, account: string, { mapping, fingerprint }: Pick<DraftFile, "mapping" | "fingerprint">
+): Promise<SignVote> {
+  if (!account || !mapping) return null;
+  const inverted = await recall<boolean>(ctx, signKey(account, fingerprint));
+  return inverted === null ? null : inverted === mapping.invertAmount ? "same" : "reversed";
+}
+
 export function makeHint(kind: "number" | "file", value: string) {
   return { key: memoryKey(kind, value), strong: kind === "number" || isStrongHint(value) };
 }
@@ -239,6 +267,9 @@ export function makeHint(kind: "number" | "file", value: string) {
 export async function rememberFile(ctx: DraftContext, file: DraftFile) {
   if (file.mapping && file.fingerprint) {
     await remember(ctx, memoryKey("layout", file.fingerprint), file.mapping);
+    if (file.signFrom !== "detected") {
+      await remember(ctx, signKey(file.account, file.fingerprint), file.mapping.invertAmount);
+    }
   }
   const account: Account = { name: file.account, owner: file.owner };
   for (const { key, strong } of file.hints) {

@@ -3526,12 +3526,6 @@ body.detail-panel-active .app-shell {
   justify-items: stretch;
 }
 
-.catch-up-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
 
 .catch-up-group {
   border-top: 1px solid var(--border);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildRows, checkRunningBalance, inferMapping, isSignUnclear, layoutFingerprint } from "../imports/layout";
+import { buildRows, checkRunningBalance, inferMapping, layoutFingerprint } from "../imports/layout";
 import { findBestTable, readCsv } from "../imports/table";
 
 /** Invented data, in the layouts real bank exports use. */
@@ -66,13 +66,6 @@ describe("bank layouts", () => {
   it("keeps unreadable rows and marks them", () => {
     const { rows } = load("Date,Description,Amount\n01/03/2025,Shop,-10\n02/03/2025,Odd,ten\nsoon,Later,-5");
     expect(rows.map((r) => r.invalid)).toEqual([undefined, "Amount not recognised", "Date not recognised"]);
-  });
-
-  it("asks about signs only when positives have nothing to check them", () => {
-    const card = load("Date,Description,Amount\n01/03/2025,Shop,10\n02/03/2025,Cafe,20\n03/03/2025,Payment,-30\n04/03/2025,Fuel,40");
-    expect(isSignUnclear(card.rows, card.mapping)).toBe(true);
-    const checked = load(HEADERLESS);
-    expect(isSignUnclear(checked.rows, checked.mapping)).toBe(false);
   });
 
   it("does not guess between number columns that do not reconcile", () => {

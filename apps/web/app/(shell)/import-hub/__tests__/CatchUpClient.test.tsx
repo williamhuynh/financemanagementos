@@ -9,7 +9,7 @@ vi.mock("../../../../lib/api-fetch", () => ({ apiFetch: vi.fn() }));
 
 const reviewFile = (extra: Partial<ReviewFile> = {}): ReviewFile => ({
   id: "f1", fileName: "bank.csv", fileType: "csv", account: "Spend", owner: "Joint", accountSure: true,
-  mapping: null, balanceCheck: "ok", questions: [], warnings: [], sample: null,
+  mapping: null, signFrom: "detected", balanceCheck: "ok", questions: [], warnings: [], sample: null,
   rows: [{
     index: 0, date: "2024-07-01", description: "Coffee", amountCents: -500, category: "Food",
     categoryConfident: true, state: "new", include: true,
@@ -80,6 +80,6 @@ describe("CatchUpClient", () => {
     files = [reviewFile({ rows: [{ ...reviewFile().rows[0], state: "duplicate", include: false }] })];
     render(<CatchUpClient ownerOptions={["Joint"]} />);
     expect(await screen.findByRole("button", { name: "Nothing new to save" })).toBeDisabled();
-    expect(screen.getByText("0 new, 1 already saved")).toBeInTheDocument();
+    expect(screen.getByText("0 new, 1 already saved. Money out 5.00, money in 0.00.")).toBeInTheDocument();
   });
 });

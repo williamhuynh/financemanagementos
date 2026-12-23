@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { DATA_RATE_LIMITS } from "../../../../lib/rate-limit";
 import { categorise } from "../../../../lib/imports/categorise";
+import { flipFile, settleSign } from "../../../../lib/imports/process-file";
 import { reviewDraft } from "../../../../lib/imports/review";
 import { errorResponse, withDraft } from "../../../../lib/imports/route-helpers";
 import {
-  deleteDraftFiles, listDraftFiles, loadCategories, loadRecent, saveDraftFile, setDraftStatus,
+  deleteDraftFiles, listDraftFiles, loadCategories, loadRecent, recallSign, saveDraftFile, setDraftStatus,
 } from "../../../../lib/imports/store";
 import { ImportDraftUpdateSchema, validateBody } from "../../../../lib/validations";
 
@@ -28,31 +29,40 @@ export async function PATCH(request: Request, { params }: Params) {
     if (draft.status !== "open") return errorResponse("This import is already being saved.", 409);
     const parsed = validateBody(ImportDraftUpdateSchema, await request.json());
     if (!parsed.success) return errorResponse(parsed.error, 400);
-    const { fileId, account, owner, positiveMeans, rows: changes } = parsed.data;
+    const { fileId, account, owner, positiveMeans, swapSign, rows: changes } = parsed.data;
 
-    const file = (await listDraftFiles(ctx, draft.id)).find((item) => item.id === fileId);
-    if (!file) return errorResponse("File not found.", 404);
+    const saved = (await listDraftFiles(ctx, draft.id)).find((item) => item.id === fileId);
+    if (!saved) return errorResponse("File not found.", 404);
+    let file = saved;
     const answered = new Set<string>();
 
     if (account) {
-      const known = (await loadRecent(ctx)).accounts.find((item) => item.name === account);
+      const { accounts, history } = await loadRecent(ctx);
+      const known = accounts.find((item) => item.name === account);
+      const previousAccount = file.account;
       file.account = account;
       file.owner = owner ?? known?.owner ?? file.owner;
       file.accountSure = true;
       answered.add("account");
+      if (file.signFrom !== "user" && account !== previousAccount) {
+        // Undo the other account's setting before applying this one's.
+        if (file.signFrom === "account" && file.mapping?.invertAmount) file = flipFile(file);
+        file = settleSign(file, history, await recallSign(ctx, account, file));
+      }
     } else if (owner) {
       file.owner = owner;
     }
 
-    if (positiveMeans && file.questions.includes("sign")) {
-      if (positiveMeans === "out") {
-        if (file.mapping) file.mapping.invertAmount = !file.mapping.invertAmount;
-        const flipped = file.rows.map((row) => ({ ...row, amountCents: row.amountCents === 0 ? 0 : -row.amountCents, category: "" }));
-        // Money in and money out are categorised differently, so choose again.
-        const [categories, { past }] = await Promise.all([loadCategories(ctx), loadRecent(ctx)]);
-        file.rows = await categorise(flipped, categories, past);
-      }
+    if (swapSign || (positiveMeans && file.questions.includes("sign"))) {
+      if (swapSign || positiveMeans === "out") file = flipFile(file);
+      file.signFrom = "user";
       answered.add("sign");
+    }
+
+    if (file.rows !== saved.rows) {
+      // Money in and money out are categorised differently, so choose again.
+      const [categories, { past }] = await Promise.all([loadCategories(ctx), loadRecent(ctx)]);
+      file.rows = await categorise(file.rows, categories, past);
     }
 
     if (changes) {

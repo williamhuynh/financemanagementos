@@ -1,15 +1,16 @@
-import { categorise } from "./categorise";
-import { fileNameHint, matchAccount } from "./match-account";
+import { categorise, type PastTransaction } from "./categorise";
+import { fileNameHint, matchAccount, type AccountMatch } from "./match-account";
 import {
-  buildRows, checkRunningBalance, inferMapping, isSignUnclear, isUsableMapping, layoutFingerprint, withDetectedSign,
+  buildRows, checkRunningBalance, inferMapping, isUsableMapping, layoutFingerprint, withDetectedSign,
 } from "./layout";
+import { flipRows, historyVote, resolveSign, type SignVote } from "./sign";
 import { askForMapping, readPdfText, readStatement } from "./statement";
 import {
-  loadCategories, loadRecent, loadStored, makeHint, recallAccounts, recallMapping,
+  loadCategories, loadRecent, loadStored, makeHint, recallAccounts, recallMapping, recallSign,
   type DraftContext, type DraftFile,
 } from "./store";
 import { findBestTable, readCsv, readXlsx, type Table } from "./table";
-import type { ColumnMapping, ParsedRow } from "./types";
+import type { ColumnMapping, ParsedRow, QuestionKind } from "./types";
 
 export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const MAX_ROWS = 5000;
@@ -22,7 +23,8 @@ type Reading = Pick<DraftFile, "fingerprint" | "mapping" | "balanceCheck" | "que
 };
 
 export async function processFile(
-  ctx: DraftContext, fileName: string, input: Buffer, chosenMapping?: ColumnMapping
+  ctx: DraftContext, fileName: string, input: Buffer,
+  chosen: { columns?: ColumnMapping["columns"]; match?: AccountMatch } = {}
 ): Promise<Omit<DraftFile, "id">> {
   const fileType = fileName.split(".").pop()?.toLowerCase();
   if (fileType !== "csv" && fileType !== "xlsx" && fileType !== "pdf") {
@@ -32,7 +34,7 @@ export async function processFile(
 
   const reading = fileType === "pdf"
     ? await readPdf(input)
-    : await readTable(ctx, await loadTable(fileType, input), chosenMapping);
+    : await readTable(ctx, await loadTable(fileType, input), chosen.columns);
   if (reading.rows.length > MAX_ROWS) {
     throw new ImportFileError(`This file has more than ${MAX_ROWS} rows. Export a shorter period.`);
   }
@@ -49,17 +51,23 @@ export async function processFile(
     loadStoredFor(ctx, reading.rows),
     Promise.all(hints.map(({ key }) => recallAccounts(ctx, key))),
   ]);
-  const [match, rows] = await Promise.all([
-    matchAccount({
-      rows: reading.rows, stored, accounts: recent.accounts, fileName, accountHint,
-      rememberedStrong: remembered.filter((_, i) => hints[i].strong),
-      rememberedWeak: remembered.filter((_, i) => !hints[i].strong).flat(),
-    }),
-    categorise(reading.rows, categories, recent.past),
-  ]);
+  // Settle the direction from history first, since matching compares amounts.
+  const settled = settleSign({ ...details, signFrom: "detected" }, recent.history, null);
+  const matching = chosen.match ? Promise.resolve(chosen.match) : matchAccount({
+    rows: settled.rows, stored, accounts: recent.accounts, fileName, accountHint,
+    rememberedStrong: remembered.filter((_, i) => hints[i].strong),
+    rememberedWeak: remembered.filter((_, i) => !hints[i].strong).flat(),
+  });
+  let file = settled;
+  if (file.mapping) {
+    const setting = await recallSign(ctx, (await matching)?.account.name ?? "", file);
+    if (setting) file = settleSign(file, recent.history, setting);
+  }
+  // Reading a PDF takes longest, and has no saved setting, so these overlap.
+  const [match, rows] = await Promise.all([matching, categorise(file.rows, categories, recent.past)]);
 
   return {
-    ...details,
+    ...file,
     fileName: fileName.slice(0, 160),
     fileType,
     hints,
@@ -67,8 +75,34 @@ export async function processFile(
     account: match?.account.name ?? "",
     owner: match?.account.owner ?? "Joint",
     accountSure: match?.sure ?? false,
-    questions: match ? details.questions : [...details.questions, "account"],
+    questions: match ? file.questions : [...file.questions, "account"],
   };
+}
+
+type Signed = Pick<DraftFile, "rows" | "mapping" | "questions" | "balanceCheck" | "signFrom">;
+
+/** Swap money in and money out for the whole file. */
+export function flipFile<T extends Signed>(file: T): T {
+  return {
+    ...file,
+    rows: flipRows(file.rows),
+    mapping: file.mapping && { ...file.mapping, invertAmount: !file.mapping.invertAmount },
+  };
+}
+
+/** Decide which way amounts go, adding or clearing the question as needed. */
+export function settleSign<T extends Signed>(file: T, saved: PastTransaction[], setting: SignVote): T {
+  const usesAmount = !file.mapping || Object.values(file.mapping.columns).includes("amount");
+  const { flip, ask } = resolveSign(file.rows, {
+    // Separate in and out columns leave nothing for a setting to say.
+    setting: usesAmount ? setting : null,
+    history: historyVote(file.rows, saved),
+    fromFile: !usesAmount ? "columns" : file.balanceCheck === "ok" ? "balance" : null,
+  });
+  const others = file.questions.filter((question) => question !== "sign");
+  const questions: QuestionKind[] = ask ? ["sign", ...others] : others;
+  const signFrom = setting && !ask ? "account" : "detected";
+  return { ...(flip ? flipFile(file) : file), questions, signFrom };
 }
 
 export function dateRange(rows: ParsedRow[]): [string, string] | null {
@@ -100,12 +134,13 @@ function decodeText(input: Buffer): string {
   }
 }
 
-async function readTable(ctx: DraftContext, table: Table, chosen?: ColumnMapping): Promise<Reading> {
+async function readTable(ctx: DraftContext, table: Table, chosen?: ColumnMapping["columns"]): Promise<Reading> {
   const fingerprint = layoutFingerprint(table);
   const remembered = chosen ? null : await recallMapping(ctx, fingerprint);
+  const known = chosen ?? (remembered && fitColumns(remembered.columns, table));
+  // Only the columns are reused: direction is settled per account, in settleSign.
   const mapping =
-    chosen ??
-    (remembered && withDetectedSign(table, fitMapping(remembered, table))) ??
+    (known && withDetectedSign(table, { columns: known, invertAmount: false })) ??
     inferMapping(table) ??
     (await suggestMapping(table));
 
@@ -129,20 +164,17 @@ async function readTable(ctx: DraftContext, table: Table, chosen?: ColumnMapping
   return {
     fingerprint, mapping, warnings, rows,
     balanceCheck: checkRunningBalance(rows),
-    questions: !chosen && !remembered && isSignUnclear(rows, mapping) ? ["sign"] : [],
+    questions: [],
     // The columns can still be corrected, so keep enough to show them.
     sample,
     accountHint: [...accounts][0] ?? "",
   };
 }
 
-/** Headerless layouts share generated names, so line a remembered mapping up by header. */
-function fitMapping(mapping: ColumnMapping, table: Table): ColumnMapping {
-  const byName = new Map(Object.entries(mapping.columns).map(([header, type]) => [header.toLowerCase(), type]));
-  return {
-    ...mapping,
-    columns: Object.fromEntries(table.headers.map((h) => [h, byName.get(h.toLowerCase()) ?? "ignore"])),
-  };
+/** Line remembered columns up with this file's headers, whatever their case. */
+function fitColumns(columns: ColumnMapping["columns"], table: Table): ColumnMapping["columns"] {
+  const byName = new Map(Object.entries(columns).map(([header, type]) => [header.toLowerCase(), type]));
+  return Object.fromEntries(table.headers.map((h) => [h, byName.get(h.toLowerCase()) ?? "ignore"]));
 }
 
 async function suggestMapping(table: Table) {

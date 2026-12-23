@@ -4,7 +4,7 @@ import { MAX_FILE_BYTES, processFile } from "../../../../../lib/imports/process-
 import { errorResponse, withDraft } from "../../../../../lib/imports/route-helpers";
 import { addDraftFile, deleteDraftFiles, listDraftFiles } from "../../../../../lib/imports/store";
 import type { ColumnMapping } from "../../../../../lib/imports/types";
-import { ColumnMappingSchema, validateBody } from "../../../../../lib/validations";
+import { ImportColumnsSchema, validateBody } from "../../../../../lib/validations";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -14,7 +14,7 @@ export const maxDuration = 60;
  *
  * Form fields:
  *   file     the CSV, Excel or PDF export (required)
- *   mapping  JSON column choices, when the user corrects them
+ *   columns  JSON column choices, when the user corrects them
  *   replace  ID of the draft file this one takes over from
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -26,8 +26,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!file || typeof file === "string") return errorResponse("No file provided.", 400);
     if (file.size > MAX_FILE_BYTES) return errorResponse("This file is over 4 MB. Export a shorter period.", 413);
 
-    let mapping: ColumnMapping | undefined;
-    const chosen = form.get("mapping");
+    let columns: ColumnMapping["columns"] | undefined;
+    const chosen = form.get("columns");
     if (typeof chosen === "string") {
       let body: unknown;
       try {
@@ -35,9 +35,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       } catch {
         return errorResponse("Invalid column choices.", 400);
       }
-      const parsed = validateBody(ColumnMappingSchema, body);
+      const parsed = validateBody(ImportColumnsSchema, body);
       if (!parsed.success) return errorResponse(parsed.error, 400);
-      mapping = parsed.data;
+      columns = parsed.data;
     }
 
     const replace = form.get("replace");
@@ -46,13 +46,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       : undefined;
     if (typeof replace === "string" && !previous) return errorResponse("File not found.", 404);
 
-    const result = await processFile(ctx, file.name, Buffer.from(await file.arrayBuffer()), mapping);
-    if (previous?.account) {
-      result.account = previous.account;
-      result.owner = previous.owner;
-      result.accountSure = previous.accountSure;
-      result.questions = result.questions.filter((question) => question !== "account");
-    }
+    const result = await processFile(ctx, file.name, Buffer.from(await file.arrayBuffer()), {
+      columns,
+      // Keep the account already chosen for this file.
+      match: previous?.account
+        ? { account: { name: previous.account, owner: previous.owner }, sure: previous.accountSure }
+        : undefined,
+    });
     const id = await addDraftFile(ctx, draft.id, result);
     if (previous) await deleteDraftFiles(ctx, [previous.id]);
     return NextResponse.json({ id }, { status: 201 });

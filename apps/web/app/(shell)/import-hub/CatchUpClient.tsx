@@ -123,10 +123,10 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
   const removeFile = (fileId: string) => change(() =>
     request(`/api/import-drafts/${draftId.current}?file=${fileId}`, { method: "DELETE" }));
 
-  const fixColumns = (fileId: string, mapping: ColumnMapping) => change(async () => {
+  const fixColumns = (fileId: string, columns: ColumnMapping["columns"]) => change(async () => {
     const file = originals.current.get(fileId);
     if (!file) throw new Error("Remove this file and add it again to change its columns.");
-    await sendFile(file, { mapping: JSON.stringify(mapping), replace: fileId });
+    await sendFile(file, { columns: JSON.stringify(columns), replace: fileId });
   });
 
   const reset = () => {
@@ -264,7 +264,7 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
           canFixColumns={originals.current.has(file.id)}
           onChange={(body) => void updateFile(file.id, body)}
           onRemove={() => void removeFile(file.id)}
-          onFixColumns={(mapping) => void fixColumns(file.id, mapping)}
+          onFixColumns={(columns) => void fixColumns(file.id, columns)}
         />
       ))}
 

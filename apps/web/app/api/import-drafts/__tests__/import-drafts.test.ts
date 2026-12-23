@@ -247,17 +247,98 @@ describe("catch-up import", () => {
     expect(again.saveCount).toBe(1);
   });
 
+  describe("money in or out", () => {
+    const HEAD = "Date,Description,Amount\n";
+    const NORMAL = `${HEAD}01/07/2024,Grocer,-10\n02/07/2024,Cafe 123,-20\n03/07/2024,Fuel,-30\n03/07/2024,Gym,-40\n03/07/2024,Books,-50\n04/07/2024,Refund,5`;
+    const REVERSED = `${HEAD}01/08/2024,Grocer,11\n02/08/2024,Cafe 456,21\n03/08/2024,Fuel,31\n04/08/2024,Refund,-6`;
+    const amounts = (r: Review) => r.files.map((file) => file.rows.map((row) => row.amountCents));
+
+    async function importFile(name: string, content: string, account: string, extra: object = { positiveMeans: "in" }) {
+      const id = await newDraft();
+      await drop(id, name, content);
+      await answer(id, { fileId: (await look(id)).files[0].id, account });
+      await answer(id, { fileId: (await look(id)).files[0].id, ...extra });
+      expect((await save(id)).status).toBe(200);
+    }
+
+    it("works it out from how the same shops were saved before", async () => {
+      await importFile("everyday-1111.csv", NORMAL, "Everyday");
+      const id = await newDraft();
+      await drop(id, "everyday-1111.csv", REVERSED);
+      const next = await look(id);
+      expect(next.files[0].questions).toEqual([]);
+      expect(amounts(next)).toEqual([[-1100, -2100, -3100, 600]]);
+    });
+
+    it("recognises saved transactions even when the new file is reversed", async () => {
+      await importFile("everyday-1111.csv", NORMAL, "Everyday");
+      const id = await newDraft();
+      await drop(id, "export.csv", NORMAL.replace(/,-/g, ",").replace("Refund,5", "Refund,-5"));
+      const next = await look(id);
+      expect(next.files[0].account).toBe("Everyday");
+      expect(next.saveCount).toBe(0);
+    });
+
+    it("remembers the setting per account, even when two accounts share a layout", async () => {
+      const card = `${HEAD}01/07/2024,Aaa,10\n02/07/2024,Bbb,20\n03/07/2024,Ccc,30`;
+      const savings = `${HEAD}01/07/2024,Ddd,10\n02/07/2024,Eee,20\n03/07/2024,Fff,30`;
+      await importFile("card-1111.csv", card, "Card", { positiveMeans: "out" });
+      await importFile("saver-2222.csv", savings, "Saver", { positiveMeans: "in" });
+      const id = await newDraft();
+      await drop(id, "card-1111.csv", `${HEAD}01/08/2024,Ggg,40`);
+      await drop(id, "saver-2222.csv", `${HEAD}01/08/2024,Hhh,50`);
+      const next = await look(id);
+      expect(next.files.map((file) => file.questions)).toEqual([[], []]);
+      expect(amounts(next)).toEqual([[-4000], [5000]]);
+    });
+
+    it("applies an account's setting once the user names the account", async () => {
+      await importFile("card-1111.csv", `${HEAD}01/07/2024,Aaa,10`, "Card", { positiveMeans: "out" });
+      const id = await newDraft();
+      await drop(id, "export.csv", `${HEAD}01/08/2024,Ggg,40`);
+      const file = (await look(id)).files[0];
+      expect(file.questions).toEqual(["sign", "account"]);
+      await answer(id, { fileId: file.id, account: "Card" });
+      const next = await look(id);
+      expect(next.files[0].questions).toEqual([]);
+      expect(amounts(next)).toEqual([[-4000]]);
+    });
+
+    it("asks when history and the account's setting disagree", async () => {
+      await importFile("everyday-1111.csv", NORMAL, "Everyday");
+      await importFile("everyday-1111.csv", `${HEAD}01/09/2024,Xxx,-1\n02/09/2024,Yyy,-1`, "Everyday", { swapSign: true });
+      const id = await newDraft();
+      await drop(id, "everyday-1111.csv", `${HEAD}01/10/2024,Grocer,-7\n02/10/2024,Cafe,-8\n03/10/2024,Fuel,-9`);
+      expect((await look(id)).files[0].questions).toEqual(["sign"]);
+    });
+
+    it("asks about a card whose balance is the amount owed", async () => {
+      const id = await newDraft();
+      await drop(id, "card-1111.csv", "Date,Description,Amount,Balance\n01/07/2024,Aaa,10,110\n02/07/2024,Bbb,20,130\n03/07/2024,Ccc,30,160");
+      expect((await look(id)).files[0]).toMatchObject({ balanceCheck: "ok", questions: ["sign", "account"] });
+    });
+
+    it("lets the user swap a file, and keeps that for next time", async () => {
+      await importFile("saver-2222.csv", `${HEAD}01/07/2024,Aaa,-10`, "Saver", { swapSign: true });
+      expect(saved().map((doc) => [doc.amount, doc.direction])).toEqual([["10.00", "credit"]]);
+      const id = await newDraft();
+      await drop(id, "saver-2222.csv", `${HEAD}01/08/2024,Bbb,-20`);
+      expect(amounts(await look(id))).toEqual([[2000]]);
+    });
+  });
+
   it("lets the user choose columns when they cannot be worked out", async () => {
     const id = await newDraft();
     const odd = "01/07/2024,Shop,10,99\n02/07/2024,Cafe,20,5\n03/07/2024,Fuel,30,700";
     await drop(id, "odd.csv", odd);
     const file = (await look(id)).files[0];
     expect(file.questions).toEqual(["columns", "account"]);
-    const mapping = { columns: { "Column 1": "date", "Column 2": "description", "Column 3": "amount", "Column 4": "ignore" }, invertAmount: true };
-    expect((await drop(id, "odd.csv", odd, { mapping: JSON.stringify(mapping), replace: file.id })).status).toBe(201);
+    const columns = { "Column 1": "date", "Column 2": "description", "Column 3": "amount", "Column 4": "ignore" };
+    expect((await drop(id, "odd.csv", odd, { columns: JSON.stringify(columns), replace: file.id })).status).toBe(201);
     const fixed = await look(id);
     expect(fixed.files).toHaveLength(1);
-    expect(fixed.files[0].rows.map((row) => row.amountCents)).toEqual([-1000, -2000, -3000]);
+    expect(fixed.files[0].questions).toEqual(["sign", "account"]);
+    expect(fixed.files[0].rows.map((row) => row.amountCents)).toEqual([1000, 2000, 3000]);
   });
 
   it("explains files it cannot use, without affecting the others", async () => {

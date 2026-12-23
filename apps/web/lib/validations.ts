@@ -146,10 +146,7 @@ export const ImportCreateSchema = z.object({
 
 // ─── Import Drafts ───────────────────────────────────────────
 
-export const ColumnMappingSchema = z.object({
-  columns: z.record(z.string().max(500), z.enum(COLUMN_TYPES)),
-  invertAmount: z.boolean(),
-});
+export const ImportColumnsSchema = z.record(z.string().max(500), z.enum(COLUMN_TYPES));
 
 export const ImportDraftUpdateSchema = z.object({
   fileId: trimmedString.min(1).max(36),
@@ -157,6 +154,8 @@ export const ImportDraftUpdateSchema = z.object({
   owner: trimmedString.min(1).max(40).optional(),
   /** Answers "are positive amounts money in or money out?" */
   positiveMeans: z.enum(["in", "out"]).optional(),
+  /** Swap money in and money out for the whole file. */
+  swapSign: z.literal(true).optional(),
   rows: z.array(z.object({
     index: z.number().int().min(0),
     include: z.boolean().optional(),

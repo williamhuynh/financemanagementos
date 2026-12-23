@@ -9,6 +9,7 @@ export type FileChange = {
   account?: string;
   owner?: string;
   positiveMeans?: "in" | "out";
+  swapSign?: true;
   rows?: { index: number; include?: boolean; category?: string }[];
 };
 
@@ -21,7 +22,7 @@ type Props = {
   canFixColumns: boolean;
   onChange: (change: FileChange) => void;
   onRemove: () => void;
-  onFixColumns: (mapping: ColumnMapping) => void;
+  onFixColumns: (columns: ColumnMapping["columns"]) => void;
 };
 
 const NEW_ACCOUNT = "__new__";
@@ -48,6 +49,10 @@ export default function CatchUpFile(props: Props) {
   const needsColumns = file.questions.includes("columns");
   const needsAccount = file.questions.includes("account");
 
+  const total = (direction: 1 | -1) => file.rows
+    .filter((row) => !row.invalid && Math.sign(row.amountCents) === direction)
+    .reduce((sum, row) => sum + Math.abs(row.amountCents), 0);
+
   const summary = [
     `${fresh.length} new`,
     duplicates.length ? `${duplicates.length} already saved` : "",
@@ -68,7 +73,9 @@ export default function CatchUpFile(props: Props) {
       {needsColumns ? (
         <p className="catch-up-question">Which columns are the date, description and amount?</p>
       ) : (
-        <div className="row-sub">{summary}</div>
+        <div className="row-sub">
+          {summary}. Money out {formatAmount(total(-1))}, money in {formatAmount(total(1))}.
+        </div>
       )}
       {needsColumns || showColumns ? (
         <ColumnPicker {...props} onDone={() => setShowColumns(false)} />
@@ -91,6 +98,9 @@ export default function CatchUpFile(props: Props) {
 
       {file.questions.includes("sign") ? <SignQuestion {...props} /> : null}
 
+      {file.mapping?.invertAmount ? (
+        <p className="row-sub">This file shows spending as positive amounts, so money in and out were swapped.</p>
+      ) : null}
       {file.balanceCheck === "mismatch" ? (
         <p className="catch-up-warning">
           These transactions don&apos;t add up to the balances in the file. Check for missing or wrong rows.
@@ -120,6 +130,11 @@ export default function CatchUpFile(props: Props) {
         {!needsAccount && file.accountSure ? (
           <button className="ghost-btn" type="button" onClick={() => setShowAccount((shown) => !shown)}>
             {showAccount ? "Keep this account" : "Change account"}
+          </button>
+        ) : null}
+        {!needsColumns && !file.questions.includes("sign") ? (
+          <button className="ghost-btn" type="button" disabled={disabled} onClick={() => props.onChange({ swapSign: true })}>
+            Swap money in and out
           </button>
         ) : null}
         {!needsColumns && file.sample && props.canFixColumns ? (
@@ -193,7 +208,6 @@ function ColumnPicker({ file, disabled, canFixColumns, onFixColumns, onDone }: P
   const headers = file.sample?.headers ?? [];
   const [columns, setColumns] = useState<Record<string, ColumnType>>(() =>
     Object.fromEntries(headers.map((header) => [header, file.mapping?.columns[header] ?? "ignore"])));
-  const [invertAmount, setInvertAmount] = useState(file.mapping?.invertAmount ?? false);
   const chosen = Object.values(columns);
   const ready = chosen.includes("date") && chosen.includes("description") &&
     (chosen.includes("amount") || chosen.includes("debit") || chosen.includes("credit"));
@@ -222,17 +236,11 @@ function ColumnPicker({ file, disabled, canFixColumns, onFixColumns, onDone }: P
           </select>
         </label>
       ))}
-      {chosen.includes("amount") ? (
-        <label className="catch-up-check">
-          <input type="checkbox" checked={invertAmount} disabled={disabled} onChange={(event) => setInvertAmount(event.target.checked)} />
-          Spending is shown as positive amounts
-        </label>
-      ) : null}
       <button
         className="secondary-btn" type="button" disabled={disabled || !ready}
         onClick={() => {
           onDone();
-          onFixColumns({ columns, invertAmount });
+          onFixColumns(columns);
         }}
       >
         Use these columns

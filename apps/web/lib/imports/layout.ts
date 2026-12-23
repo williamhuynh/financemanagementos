@@ -169,11 +169,3 @@ export function checkRunningBalance(rows: ParsedRow[]): BalanceCheck {
   }
   return Math.max(oldestFirst, newestFirst) / (usable.length - 1) >= 0.8 ? "ok" : "mismatch";
 }
-
-/** Mostly positive amounts with nothing to check them against, as in some card exports. */
-export function isSignUnclear(rows: ParsedRow[], mapping: ColumnMapping): boolean {
-  if (!Object.values(mapping.columns).includes("amount")) return false;
-  if (checkRunningBalance(rows) === "ok") return false;
-  const amounts = rows.filter((row) => !row.invalid && row.amountCents !== 0);
-  return amounts.length > 0 && amounts.filter((row) => row.amountCents > 0).length / amounts.length > 0.6;
-}
