@@ -9,6 +9,7 @@ describe("COLLECTIONS", () => {
       "WORKSPACES",
       "TRANSACTIONS",
       "ASSETS",
+      "ASSET_VALUES",
       "CATEGORIES",
       "IMPORTS",
       "MONTHLY_SNAPSHOTS",

@@ -10,6 +10,7 @@ import { Client, Databases, Query, Users } from "node-appwrite";
 
 import { DEFAULT_CATEGORY_NAMES, isSystemCategory } from "./categories";
 import type { CategoryGroup } from "./categories";
+import { formatDate } from "./format-date";
 import { getLocaleForCurrency } from "./currencies";
 const TRANSFER_DAY_WINDOW = 10;
 const TRANSFER_AMOUNT_TOLERANCE = 0.005;
@@ -1088,7 +1089,7 @@ export function buildExpenseBreakdown(
       signedAmount,
       txn.currency || homeCurrency
     );
-    const sub = [txn.date, txn.accountName].filter(Boolean).join(" - ");
+    const sub = [formatDate(txn.date), txn.accountName].filter(Boolean).join(" - ");
     const transaction: ExpenseTransaction = {
       id: txn.id,
       title: txn.description || "Transaction",
@@ -1231,7 +1232,7 @@ export function buildCashFlowWaterfall(
       ? txn.direction === "credit"
       : amountValue > 0;
     const signedAmount = isCredit ? amount : -amount;
-    const sub = [txn.date, txn.accountName].filter(Boolean).join(" - ");
+    const sub = [formatDate(txn.date), txn.accountName].filter(Boolean).join(" - ");
     const transaction: CashFlowTransaction = {
       id: txn.id,
       title: txn.description || "Transaction",
@@ -1522,7 +1523,7 @@ function docToLedgerRow(
   return {
     id: String(doc.$id ?? ""),
     title: String(doc.description ?? "Transaction"),
-    sub: [date, label, account, sourceLabel].filter(Boolean).join(" - "),
+    sub: [formatDate(date), label, account, sourceLabel].filter(Boolean).join(" - "),
     category,
     amount: formattedAmount,
     tone,
@@ -1695,7 +1696,7 @@ export async function getReviewItems(
         items.push({
           id,
           title: String(doc.description ?? "Transaction"),
-          sub: [date, account].filter(Boolean).join(" - "),
+          sub: [formatDate(date), account].filter(Boolean).join(" - "),
           amount,
           category: String(doc.category_name ?? "Uncategorised"),
           actions: ["Assign category", "Mark transfer", "Split"],

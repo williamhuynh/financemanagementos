@@ -4,6 +4,7 @@ export const COLLECTIONS = {
   WORKSPACES: 'workspaces',
   TRANSACTIONS: 'transactions',
   ASSETS: 'assets',
+  ASSET_VALUES: 'asset_values',
   CATEGORIES: 'categories',
   IMPORTS: 'imports',
   MONTHLY_SNAPSHOTS: 'monthly_snapshots',

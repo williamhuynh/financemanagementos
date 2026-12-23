@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { formatDate } from "../../../lib/format-date";
 import type { ReviewFile } from "../../../lib/imports/review";
 import type { ColumnMapping, ColumnType, ReviewRow } from "../../../lib/imports/types";
 
@@ -32,7 +33,6 @@ const COLUMN_LABELS: [ColumnType, string][] = [
   ["category", "Category"], ["currency", "Currency"], ["account", "Account number"],
 ];
 
-const formatDate = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split("-").reverse().join("/") : iso);
 const formatAmount = (cents: number) =>
   `${cents < 0 ? "-" : ""}${(Math.abs(cents) / 100).toLocaleString("en-AU", { minimumFractionDigits: 2 })}`;
 

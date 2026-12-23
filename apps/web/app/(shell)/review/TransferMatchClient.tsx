@@ -7,6 +7,7 @@ import type {
   TransferTransaction
 } from "../../../lib/data";
 import { getLocaleForCurrency } from "../../../lib/currencies";
+import { formatDate } from "../../../lib/format-date";
 import { apiFetch } from "../../../lib/api-fetch";
 
 type TransferReviewResponse = {
@@ -142,14 +143,14 @@ export default function TransferMatchClient({ homeCurrency = "AUD" }: { homeCurr
                       <div>
                         <div className="row-title">{pair.outflow.description}</div>
                         <div className="row-sub">
-                          {pair.outflow.date} - {pair.outflow.accountName} -{" "}
+                          {formatDate(pair.outflow.date)} - {pair.outflow.accountName} -{" "}
                           {pair.outflow.amount}
                         </div>
                       </div>
                       <div>
                         <div className="row-title">{pair.inflow.description}</div>
                         <div className="row-sub">
-                          {pair.inflow.date} - {pair.inflow.accountName} -{" "}
+                          {formatDate(pair.inflow.date)} - {pair.inflow.accountName} -{" "}
                           {pair.inflow.amount}
                         </div>
                       </div>
@@ -197,7 +198,7 @@ export default function TransferMatchClient({ homeCurrency = "AUD" }: { homeCurr
                           {suggestion.outflow.description}
                         </div>
                         <div className="row-sub">
-                          {suggestion.outflow.date} -{" "}
+                          {formatDate(suggestion.outflow.date)} -{" "}
                           {suggestion.outflow.accountName} -{" "}
                           {suggestion.outflow.amount}
                         </div>
@@ -207,7 +208,7 @@ export default function TransferMatchClient({ homeCurrency = "AUD" }: { homeCurr
                           {suggestion.inflow.description}
                         </div>
                         <div className="row-sub">
-                          {suggestion.inflow.date} -{" "}
+                          {formatDate(suggestion.inflow.date)} -{" "}
                           {suggestion.inflow.accountName} -{" "}
                           {suggestion.inflow.amount}
                         </div>
@@ -249,7 +250,7 @@ export default function TransferMatchClient({ homeCurrency = "AUD" }: { homeCurr
                     <div key={item.id} className="transfer-unmatched-row">
                       <span className="row-title">{item.description}</span>
                       <span className="row-sub">{item.amount}</span>
-                      <span className="row-sub">{item.date}</span>
+                      <span className="row-sub">{formatDate(item.date)}</span>
                       <span className="row-sub">
                         {item.accountName}
                       </span>

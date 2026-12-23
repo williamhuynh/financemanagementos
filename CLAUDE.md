@@ -58,7 +58,8 @@ export async function POST(request: Request) {
 - Always filter by `workspace_id` for tenant isolation
 - Use `COLLECTIONS.*` from `lib/collection-names.ts` — never hardcode collection strings
 - Appwrite `Query.limit()` caps at 5000 — paginate with `Query.cursorAfter()` for exports/bulk ops
-- Delete asset_valuations BEFORE assets (valuations keyed by asset_id, not workspace_id)
+- Delete `asset_values` BEFORE `assets`, so an interrupted delete leaves no orphaned values
+- Store dates as YYYY-MM-DD (Appwrite sorts them as text); show them with `formatDate` from `lib/format-date.ts`
 
 ### Extractors (`lib/extractors/`)
 - `pdf.ts` uses `pdf-parse` which depends on `pdfjs-dist` — runs **server-side only**

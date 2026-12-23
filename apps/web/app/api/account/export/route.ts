@@ -89,11 +89,12 @@ export async function GET(request: Request) {
         return all;
       };
 
-      const [transactions, categories, assets, cashLogs, imports, transferPairs, snapshots, importDrafts, importDraftFiles, importMemory] =
+      const [transactions, categories, assets, assetValues, cashLogs, imports, transferPairs, snapshots, importDrafts, importDraftFiles, importMemory] =
         await Promise.all([
           fetchAll(COLLECTIONS.TRANSACTIONS),
           fetchAll(COLLECTIONS.CATEGORIES),
           fetchAll(COLLECTIONS.ASSETS),
+          fetchAll(COLLECTIONS.ASSET_VALUES),
           fetchAll(COLLECTIONS.CASH_LOGS),
           fetchAll(COLLECTIONS.IMPORTS),
           fetchAll(COLLECTIONS.TRANSFER_PAIRS),
@@ -103,26 +104,6 @@ export async function GET(request: Request) {
           fetchAll(COLLECTIONS.IMPORT_MEMORY),
         ]);
 
-      // Fetch asset valuations (keyed by asset_id, not workspace_id)
-      const assetIds = assets.map((a) => a.$id as string);
-      let valuations: unknown[] = [];
-      if (assetIds.length > 0) {
-        // Fetch in batches of 100
-        for (let i = 0; i < assetIds.length; i += 100) {
-          const batch = assetIds.slice(i, i + 100);
-          const result = await databases.listDocuments(databaseId, "asset_valuations", [
-            Query.equal("asset_id", batch),
-            Query.limit(5000),
-          ]);
-          valuations = valuations.concat(
-            result.documents.map((doc) => {
-              const { $collectionId, $databaseId, $permissions, ...rest } = doc;
-              return rest;
-            })
-          );
-        }
-      }
-
       workspaces.push({
         id: workspace.$id,
         name: workspace.name,
@@ -130,7 +111,7 @@ export async function GET(request: Request) {
         transactions,
         categories,
         assets,
-        assetValuations: valuations,
+        assetValuations: assetValues,
         cashLogs,
         imports,
         transferPairs,

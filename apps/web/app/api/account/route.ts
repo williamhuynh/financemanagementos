@@ -127,31 +127,11 @@ async function deleteWorkspaceData(
   databaseId: string,
   workspaceId: string
 ) {
-  // Delete asset valuations BEFORE deleting assets (valuations are keyed by asset_id)
-  try {
-    const assets = await databases.listDocuments(databaseId, COLLECTIONS.ASSETS, [
-      Query.equal("workspace_id", workspaceId),
-      Query.limit(5000),
-    ]);
-    for (const asset of assets.documents) {
-      const valuations = await databases.listDocuments(databaseId, "asset_valuations", [
-        Query.equal("asset_id", asset.$id),
-        Query.limit(5000),
-      ]);
-      await Promise.all(
-        valuations.documents.map((v) =>
-          databases.deleteDocument(databaseId, "asset_valuations", v.$id).catch(() => {})
-        )
-      );
-    }
-  } catch {
-    // Non-critical — continue cleanup
-  }
-
-  // Now delete all workspace-scoped collections (including assets)
   const collectionsToClean = [
     COLLECTIONS.TRANSACTIONS,
     COLLECTIONS.CATEGORIES,
+    // Before assets, so an interrupted delete leaves no values without an asset
+    COLLECTIONS.ASSET_VALUES,
     COLLECTIONS.ASSETS,
     COLLECTIONS.CASH_LOGS,
     COLLECTIONS.IMPORTS,
