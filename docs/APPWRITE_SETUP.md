@@ -23,7 +23,9 @@ INVITATION_SECRET=<32+ char random string for HMAC-SHA256 token hashing>
 
 # AI (optional)
 OPENROUTER_API_KEY=<for auto-categorization>
-OPENROUTER_MODEL=<model ID, optional>
+OPENROUTER_EXTRACT_MODEL=<model ID, optional>
+OPENROUTER_EXTRACT_PROVIDER=<zero-retention provider slug, optional>
+OPENROUTER_DECISION_MODEL=<model ID, optional>
 
 # App
 NEXT_PUBLIC_APP_URL=<base URL for invitation links>
@@ -56,6 +58,9 @@ The database has 14 collections. All data collections include a `workspace_id` f
 
 ### Standalone collections
 - **cash_logs** — workspace_id, text, date, month, status, source, isIncome, parsed_items
+- **import_drafts** — workspace_id, created_by, status
+- **import_draft_files** — workspace_id, draft_id, file_name, file_type, account, owner, details, rows (deleted once saved)
+- **import_memory** — workspace_id, value (remembered column layouts and accounts)
 
 ## Scripted Setup
 
@@ -67,6 +72,9 @@ node scripts/appwrite-schema-mvp.mjs
 
 # Create cash_logs collection
 node scripts/appwrite-schema-cash-logs.mjs
+
+# Create the catch-up import collections and add imports.draft_id (safe to rerun)
+node scripts/appwrite-schema-import-drafts.mjs
 
 # Create database indexes (18 total, including unique constraints)
 node scripts/appwrite-create-indexes.mjs

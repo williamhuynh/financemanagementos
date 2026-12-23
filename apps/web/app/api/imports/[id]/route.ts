@@ -4,11 +4,7 @@ import { getApiContext } from "../../../../lib/api-auth";
 import { requireWorkspacePermission } from "../../../../lib/workspace-guard";
 import { rateLimit, DATA_RATE_LIMITS } from "../../../../lib/rate-limit";
 import { writeAuditLog, getClientIp } from "../../../../lib/audit";
-
-function isNotFoundError(error: unknown): error is { code: number } {
-  if (typeof error !== "object" || error === null) return false;
-  return "code" in error && (error as { code?: number }).code === 404;
-}
+import { deleteImport } from "../../../../lib/imports/delete-import";
 
 export async function DELETE(
   request: Request,
@@ -46,72 +42,9 @@ export async function DELETE(
       );
     }
 
-    let deletedTransactions = 0;
-    let deletedTransferPairs = 0;
-    while (true) {
-    const page = await databases.listDocuments(config.databaseId, "transactions", [
-      Query.equal("workspace_id", workspaceId),
-      Query.equal("import_id", id),
-      Query.limit(100)
-    ]);
-    if (page.documents.length === 0) break;
-    for (const doc of page.documents) {
-      const transferQueries = [
-        Query.equal("workspace_id", workspaceId),
-        Query.equal("from_transaction_id", doc.$id),
-        Query.limit(100)
-      ];
-      while (true) {
-        const transferPage = await databases.listDocuments(
-          config.databaseId,
-          "transfer_pairs",
-          transferQueries
-        );
-        if (transferPage.documents.length === 0) break;
-        for (const transferDoc of transferPage.documents) {
-          await databases.deleteDocument(
-            config.databaseId,
-            "transfer_pairs",
-            transferDoc.$id
-          );
-          deletedTransferPairs += 1;
-        }
-      }
-
-      const reverseTransferQueries = [
-        Query.equal("workspace_id", workspaceId),
-        Query.equal("to_transaction_id", doc.$id),
-        Query.limit(100)
-      ];
-      while (true) {
-        const transferPage = await databases.listDocuments(
-          config.databaseId,
-          "transfer_pairs",
-          reverseTransferQueries
-        );
-        if (transferPage.documents.length === 0) break;
-        for (const transferDoc of transferPage.documents) {
-          await databases.deleteDocument(
-            config.databaseId,
-            "transfer_pairs",
-            transferDoc.$id
-          );
-          deletedTransferPairs += 1;
-        }
-      }
-
-      await databases.deleteDocument(config.databaseId, "transactions", doc.$id);
-      deletedTransactions += 1;
-    }
-  }
-
-    try {
-      await databases.deleteDocument(config.databaseId, "imports", id);
-    } catch (error) {
-      if (!isNotFoundError(error)) {
-        throw error;
-      }
-    }
+    const counts = { transactions: 0, transferPairs: 0 };
+    await deleteImport(databases, config.databaseId, workspaceId, id, { counts });
+    const { transactions: deletedTransactions, transferPairs: deletedTransferPairs } = counts;
 
     writeAuditLog(databases, config.databaseId, {
       workspace_id: workspaceId,

@@ -26,10 +26,6 @@ export type ExtractionResult = {
 export type ExtractorOptions = {
   /** Hint for which account this file belongs to. */
   sourceAccount?: string;
-  /** OpenRouter API key – required for LLM-based extractors. */
-  openRouterKey?: string;
-  /** OpenRouter model identifier. */
-  openRouterModel?: string;
 };
 
 /**

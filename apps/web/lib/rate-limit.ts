@@ -274,6 +274,10 @@ export const DATA_RATE_LIMITS = {
   delete: { limit: 20, windowMs: 60 * 1000 },
   /** Bulk operations (imports, commits): 5 per minute */
   bulk: { limit: 5, windowMs: 60 * 1000 },
+  /** Files in a catch-up import: 30 per minute, so a year of exports fits in one drop */
+  importFile: { limit: 30, windowMs: 60 * 1000 },
+  /** Answers and row choices while reviewing an import: 120 per minute */
+  importEdit: { limit: 120, windowMs: 60 * 1000 },
   /** AI/external API calls: 10 per minute */
   ai: { limit: 10, windowMs: 60 * 1000 },
   /** Export: 3 per minute */

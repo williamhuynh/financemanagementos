@@ -58,7 +58,8 @@ export async function POST(request: Request) {
 - Always filter by `workspace_id` for tenant isolation
 - Use `COLLECTIONS.*` from `lib/collection-names.ts` — never hardcode collection strings
 - Appwrite `Query.limit()` caps at 5000 — paginate with `Query.cursorAfter()` for exports/bulk ops
-- Delete asset_valuations BEFORE assets (valuations keyed by asset_id, not workspace_id)
+- Delete `asset_values` BEFORE `assets`, so an interrupted delete leaves no orphaned values
+- Store dates as YYYY-MM-DD (Appwrite sorts them as text); show them with `formatDate` from `lib/format-date.ts`
 
 ### Extractors (`lib/extractors/`)
 - `pdf.ts` uses `pdf-parse` which depends on `pdfjs-dist` — runs **server-side only**
@@ -91,11 +92,15 @@ export async function POST(request: Request) {
 - **Logging at the route level**: If a catch block returns an error response to the
   client, it must also `console.error` so the message appears in Vercel / server logs.
   Silently returning a 502 with no log makes production issues invisible.
-- **Model availability**: Free-tier models on OpenRouter can be removed or renamed
-  without notice. The default model is set in `OPENROUTER_MODEL` env var (fallback
-  `xiaomi/mimo-v2-flash:free`). If it starts 404-ing, check the OpenRouter models page.
-- Reference implementation: `app/api/cash-logs/process/route.ts` (dynamic referer,
-  graceful fallback parsing when AI fails).
+- **Privacy**: These requests carry financial data. Always go through `lib/ai/` (`askStructured`,
+  `askText`, `decide`), which forces zero data retention on every request. Never call
+  OpenRouter directly and never use a `:free` model.
+- **Models**: `OPENROUTER_EXTRACT_MODEL` reads documents (one zero-retention provider, set by
+  `OPENROUTER_EXTRACT_PROVIDER`). `OPENROUTER_DECISION_MODEL` chooses between options (Jev). It uses
+  the Decisions API, not chat completions. Both have defaults in `lib/ai/openrouter.ts`. The old
+  `OPENROUTER_MODEL` variable is no longer read.
+- **Failure**: AI must degrade, never block. `decide()` returns null when unsure, and the
+  user is asked instead.
 
 ### Date handling
 - **Storage format**: Always store dates as ISO `YYYY-MM-DD` strings in Appwrite.
@@ -227,7 +232,8 @@ Required: `NEXT_PUBLIC_APPWRITE_ENDPOINT`, `NEXT_PUBLIC_APPWRITE_PROJECT_ID`,
 `NEXT_PUBLIC_APPWRITE_DATABASE_ID`, `APPWRITE_API_KEY`, `SESSION_SECRET`,
 `INVITATION_SECRET`
 
-Optional: `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `WHISPER_API_KEY`,
+Optional: `OPENROUTER_API_KEY`, `OPENROUTER_EXTRACT_MODEL`, `OPENROUTER_EXTRACT_PROVIDER`,
+`OPENROUTER_DECISION_MODEL`, `WHISPER_API_KEY`,
 `NEXT_PUBLIC_APP_URL`
 
 ## Current focus

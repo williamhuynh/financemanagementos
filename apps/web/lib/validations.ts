@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { COLUMN_TYPES } from "./imports/types";
 
 /**
  * Centralized Zod schemas for API request validation.
@@ -142,6 +143,27 @@ export const ImportCreateSchema = z.object({
   sourceAccount: trimmedString.max(200).optional(),
   sourceOwner: trimmedString.max(200).optional(),
 });
+
+// ─── Import Drafts ───────────────────────────────────────────
+
+export const ImportColumnsSchema = z.record(z.string().max(500), z.enum(COLUMN_TYPES));
+
+export const ImportDraftUpdateSchema = z.object({
+  fileId: trimmedString.min(1).max(36),
+  account: trimmedString.min(1, "Account is required").max(120).optional(),
+  owner: trimmedString.min(1).max(40).optional(),
+  /** Answers "are positive amounts money in or money out?" */
+  positiveMeans: z.enum(["in", "out"]).optional(),
+  /** Swap money in and money out for the whole file. */
+  swapSign: z.literal(true).optional(),
+  rows: z.array(z.object({
+    index: z.number().int().min(0),
+    include: z.boolean().optional(),
+    category: trimmedString.min(1).max(80).optional(),
+  })).min(1).max(maxPayloadItems).optional(),
+});
+
+export const ImportDraftCommitSchema = z.object({ approval: z.string().max(64) });
 
 // ─── Import Presets ──────────────────────────────────────────
 

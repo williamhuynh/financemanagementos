@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card } from "@tandemly/ui";
 import VoiceInput from "./VoiceInput";
+import { formatDate } from "../../../lib/format-date";
 import { apiFetch } from "../../../lib/api-fetch";
 
 type CashLog = {
@@ -1027,7 +1028,7 @@ export default function CashLogClient({
                 <div className="log-content">
                   <div className="log-text">{entry.text}</div>
                   <div className="log-meta">
-                    <span>{entry.date}</span>
+                    <span>{formatDate(entry.date)}</span>
                     <span>Pending sync</span>
                   </div>
                 </div>
@@ -1086,7 +1087,7 @@ export default function CashLogClient({
                     <div className="log-content">
                       <div className="log-text">{log.text}</div>
                       <div className="log-meta">
-                        <span>{log.date}</span>
+                        <span>{formatDate(log.date)}</span>
                         {log.source === "voice" && <span>Voice</span>}
                         {log.isIncome && (
                           <span style={{ color: "#92f0bf" }}>Income</span>
@@ -1144,7 +1145,7 @@ export default function CashLogClient({
                 <div className="log-content">
                   <div className="log-text">{log.text}</div>
                   <div className="log-meta">
-                    <span>{log.date}</span>
+                    <span>{formatDate(log.date)}</span>
                     <span style={{ color: "#92f0bf" }}>Committed</span>
                   </div>
                 </div>

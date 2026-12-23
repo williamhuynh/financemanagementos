@@ -8,13 +8,13 @@ import { DEFAULT_CATEGORY_NAMES } from "../../../lib/categories";
 import { rateLimit, DATA_RATE_LIMITS } from "../../../lib/rate-limit";
 import { validateBody, ImportCreateSchema } from "../../../lib/validations";
 import { writeAuditLog, getClientIp } from "../../../lib/audit";
+import { askText } from "../../../lib/ai/extract";
+import { isAiConfigured } from "../../../lib/ai/openrouter";
 
 type AppwriteDocument = { $id: string; [key: string]: unknown };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 
 type ImportRow = {
   date?: string;
@@ -149,9 +149,7 @@ function getPreviousMonthRange(reference: Date): { start: Date; end: Date } {
 
 async function fetchCategorySuggestions(
   transactions: CategorizationInput[],
-  categories: string[],
-  apiKey: string,
-  model: string
+  categories: string[]
 ): Promise<CategorySuggestion[]> {
   const systemPrompt = [
     "You are a finance categorization assistant.",
@@ -168,41 +166,13 @@ async function fetchCategorySuggestions(
     JSON.stringify(transactions, null, 2)
   ].join("\n");
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-  const response = await fetch(OPENROUTER_ENDPOINT, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      "HTTP-Referer": appUrl,
-      "X-Title": "Finance Mgmt Tool"
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.2,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt }
-      ]
-    })
-  });
-
-  if (!response.ok) {
-    throw new Error(`OpenRouter request failed: ${response.status}`);
-  }
-
-  const payload = (await response.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
-  const content = payload.choices?.[0]?.message?.content ?? "";
+  const content = await askText({ system: systemPrompt, user: userPrompt, temperature: 0.2 });
   return extractJsonArray(content) ?? [];
 }
 
 async function fetchHistoryMatches(
   incoming: CategorizationInput[],
-  history: HistoryTransaction[],
-  apiKey: string,
-  model: string
+  history: HistoryTransaction[]
 ): Promise<HistoryMatch[]> {
   const systemPrompt = [
     "You match incoming transactions to very similar transactions from last month.",
@@ -220,33 +190,7 @@ async function fetchHistoryMatches(
     JSON.stringify(incoming, null, 2)
   ].join("\n");
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-  const response = await fetch(OPENROUTER_ENDPOINT, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      "HTTP-Referer": appUrl,
-      "X-Title": "Finance Mgmt Tool"
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt }
-      ]
-    })
-  });
-
-  if (!response.ok) {
-    throw new Error(`OpenRouter request failed: ${response.status}`);
-  }
-
-  const payload = (await response.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
-  const content = payload.choices?.[0]?.message?.content ?? "";
+  const content = await askText({ system: systemPrompt, user: userPrompt, temperature: 0.1 });
   return extractHistoryMatches(content) ?? [];
 }
 
@@ -267,10 +211,6 @@ export async function POST(request: Request) {
 
     // Check write permission
     await requireWorkspacePermission(workspaceId, user.$id, 'write');
-  const openRouterKey = process.env.OPENROUTER_API_KEY;
-  const openRouterModel =
-    process.env.OPENROUTER_MODEL ?? "xiaomi/mimo-v2-flash:free";
-
   const body = await request.json();
   const parsed = validateBody(ImportCreateSchema, body);
   if (!parsed.success) {
@@ -364,7 +304,7 @@ export async function POST(request: Request) {
   // Defer auto-categorization to run AFTER the response is sent.
   // This prevents the progress bar from getting stuck on "Importing..."
   // while the (slow) OpenRouter AI calls complete.
-  if (shouldAutoCategorize && openRouterKey) {
+  if (shouldAutoCategorize && isAiConfigured()) {
     after(async () => {
       try {
         const categories = await loadWorkspaceCategories(databases, config.databaseId, workspaceId);
@@ -402,9 +342,7 @@ export async function POST(request: Request) {
           if (history.length) {
             const matches = await fetchHistoryMatches(
               createdTransactions,
-              history,
-              openRouterKey,
-              openRouterModel
+              history
             );
             const historyMap = new Map(history.map((item) => [item.id, item]));
             for (const match of matches) {
@@ -444,9 +382,7 @@ export async function POST(request: Request) {
         if (remainingTransactions.length) {
           const suggestions = await fetchCategorySuggestions(
             remainingTransactions,
-            categories,
-            openRouterKey,
-            openRouterModel
+            categories
           );
           const suggestionMap = new Map(
             suggestions
