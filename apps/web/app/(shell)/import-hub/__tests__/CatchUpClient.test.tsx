@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import CatchUpClient from "../CatchUpClient";
 import { apiFetch } from "../../../../lib/api-fetch";
+import type { ReviewScreenshot } from "../../../../lib/imports/balances";
 import type { ReviewFile } from "../../../../lib/imports/review";
 
 vi.mock("../../../../lib/api-fetch", () => ({ apiFetch: vi.fn() }));
@@ -17,17 +18,31 @@ const reviewFile = (extra: Partial<ReviewFile> = {}): ReviewFile => ({
   ...extra,
 });
 
+const screenshot = (balance: Partial<ReviewScreenshot["balances"][number]> = {}, questions: ReviewScreenshot["questions"] = []): ReviewScreenshot => ({
+  id: "s1", fileName: "super.jpg", institution: "Banksia Super", questions,
+  balances: [{
+    index: 0, label: "Your balance", valueCents: 1_200_000, currency: "", date: "2026-11-30", assetId: "a1", assetSure: true,
+    previous: { valueCents: 1_100_000, currency: "AUD", date: "2026-10-31" },
+    alreadySaved: false, clash: false, bigChange: false, older: false, include: true, ...balance,
+  }],
+});
+
 let files: ReviewFile[];
+let screenshots: ReviewScreenshot[];
 let commits: { done: boolean }[];
 const calls = () => vi.mocked(apiFetch).mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${url}`);
 
 beforeEach(() => {
   files = [];
+  screenshots = [];
   commits = [{ done: true }];
   vi.mocked(apiFetch).mockReset().mockImplementation(async (input, init) => {
     const url = String(input);
     const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-    if (url === "/api/import-drafts") return reply({ draft: init?.method === "POST" || files.length ? { id: "d1" } : null });
+    if (url === "/api/import-drafts") return reply({ draft: init?.method === "POST" || files.length + screenshots.length ? { id: "d1" } : null });
+    if (url.endsWith("/missing")) {
+      return reply({ accounts: [{ name: "Spend", lastDate: "2026-02-28" }], assets: [{ id: "a1", name: "Super", lastDate: "" }] });
+    }
     if (url.endsWith("/files")) {
       const file = (init!.body as FormData).get("file") as File;
       if (file.name === "bad.csv") return reply({ error: "No transactions were found in this file." }, 422);
@@ -37,14 +52,15 @@ beforeEach(() => {
     if (url.endsWith("/commit")) return reply(commits.shift());
     if (url.endsWith("/undo")) return reply({ done: true });
     return reply({
-      draft: { id: "d1", status: "open" }, files, approval: "abc", accounts: ["Spend"], categories: ["Food"],
+      draft: { id: "d1", status: "open" }, files, screenshots, assets: [{ id: "a1", name: "Super", currency: "AUD" }], approval: "abc", accounts: ["Spend"], categories: ["Food"],
+      balanceCount: screenshots.flatMap((shot) => shot.balances).filter((balance) => balance.include).length,
       saveCount: files.flatMap((file) => file.rows).filter((row) => row.include).length,
     });
   });
 });
 
 const drop = (...names: string[]) =>
-  fireEvent.change(screen.getByLabelText("Add bank exports"), { target: { files: names.map((name) => new File(["x"], name)) } });
+  fireEvent.change(screen.getByLabelText("Add bank exports and screenshots"), { target: { files: names.map((name) => new File(["x"], name)) } });
 
 describe("CatchUpClient", () => {
   it("reads several files, and one failure does not stop the rest", async () => {
@@ -86,6 +102,43 @@ describe("CatchUpClient", () => {
     await waitFor(() => expect(calls()).toContain("PATCH /api/import-drafts/d1"));
     const patch = vi.mocked(apiFetch).mock.calls.find(([, init]) => init?.method === "PATCH");
     expect(JSON.parse(String(patch![1]!.body))).toEqual({ fileId: "f1", positiveMeans });
+  });
+
+  it("shows a screenshot's old and new value, and saves balances alone", async () => {
+    screenshots = [screenshot()];
+    render(<CatchUpClient ownerOptions={["Joint"]} />);
+    expect(await screen.findByText("Was AUD 11,000.00 on 31/10/2026.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Value for Your balance")).toHaveValue("12000.00");
+    fireEvent.click(screen.getByRole("button", { name: "Save 1 balance" }));
+    expect(await screen.findByText("Saved 1 balance.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See assets" })).toHaveAttribute("href", "/assets");
+  });
+
+  it("sends a corrected value, and warns about a guess or a big change", async () => {
+    screenshots = [screenshot({ assetSure: false, bigChange: true })];
+    render(<CatchUpClient ownerOptions={["Joint"]} />);
+    expect(await screen.findByText(/Check this is the right asset/)).toBeInTheDocument();
+    expect(screen.getByText(/big change from last time/)).toBeInTheDocument();
+    const value = screen.getByLabelText("Value for Your balance");
+    fireEvent.change(value, { target: { value: "12,500" } });
+    fireEvent.blur(value);
+    await waitFor(() => expect(calls()).toContain("PATCH /api/import-drafts/d1"));
+    const patch = vi.mocked(apiFetch).mock.calls.find(([, init]) => init?.method === "PATCH");
+    expect(JSON.parse(String(patch![1]!.body))).toEqual({ fileId: "s1", balances: [{ index: 0, amount: "12,500" }] });
+  });
+
+  it("will not save while a screenshot has no asset", async () => {
+    screenshots = [screenshot({ assetId: "", include: false }, ["asset"])];
+    render(<CatchUpClient ownerOptions={["Joint"]} />);
+    expect(await screen.findByText(/Which asset is this/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Save/ })).toBeDisabled();
+  });
+
+  it("lists what is still missing, leaving out what is already here", async () => {
+    screenshots = [screenshot()];
+    render(<CatchUpClient ownerOptions={["Joint"]} />);
+    expect(await screen.findByText("Last transaction 28/02/2026")).toBeInTheDocument();
+    expect(screen.queryByText("No value yet")).not.toBeInTheDocument();
   });
 
   it("says so when everything is already saved", async () => {

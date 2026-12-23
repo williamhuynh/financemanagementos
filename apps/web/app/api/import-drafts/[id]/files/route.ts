@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { DATA_RATE_LIMITS } from "../../../../../lib/rate-limit";
 import { MAX_FILE_BYTES, processFile } from "../../../../../lib/imports/process-file";
+import { isImage, readScreenshot } from "../../../../../lib/imports/screenshot";
 import { errorResponse, withDraft } from "../../../../../lib/imports/route-helpers";
-import { addDraftFile, deleteDraftFiles, listDraftFiles } from "../../../../../lib/imports/store";
+import { addDraftFile, addScreenshot, deleteDraftFiles, loadDraftContents } from "../../../../../lib/imports/store";
 import type { ColumnMapping } from "../../../../../lib/imports/types";
 import { ImportColumnsSchema, validateBody } from "../../../../../lib/validations";
 
@@ -13,7 +14,8 @@ export const maxDuration = 60;
  * Read one file into the draft. The file itself is never stored.
  *
  * Form fields:
- *   file     the CSV, Excel or PDF export (required)
+ *   file     the CSV, Excel or PDF export, or a screenshot (required)
+ *   today    the user's own date, used when a screenshot shows none
  *   columns  JSON column choices, when the user corrects them
  *   replace  ID of the draft file this one takes over from
  */
@@ -25,6 +27,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const file = form.get("file");
     if (!file || typeof file === "string") return errorResponse("No file provided.", 400);
     if (file.size > MAX_FILE_BYTES) return errorResponse("This file is over 4 MB. Export a shorter period.", 413);
+
+    const input = Buffer.from(await file.arrayBuffer());
+    if (isImage(input)) {
+      const shot = await readScreenshot(ctx, file.name, input, String(form.get("today") ?? ""));
+      return NextResponse.json({ id: await addScreenshot(ctx, draft.id, shot) }, { status: 201 });
+    }
 
     let columns: ColumnMapping["columns"] | undefined;
     const chosen = form.get("columns");
@@ -42,11 +50,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const replace = form.get("replace");
     const previous = typeof replace === "string"
-      ? (await listDraftFiles(ctx, draft.id)).find((item) => item.id === replace)
+      ? (await loadDraftContents(ctx, draft.id)).files.find((item) => item.id === replace)
       : undefined;
     if (typeof replace === "string" && !previous) return errorResponse("File not found.", 404);
 
-    const result = await processFile(ctx, file.name, Buffer.from(await file.arrayBuffer()), {
+    const result = await processFile(ctx, file.name, input, {
       columns,
       // Keep the account already chosen for this file.
       match: previous?.account

@@ -8,7 +8,11 @@ const ChatResponse = z.object({
   })).min(1),
 });
 
-type Prompt = { system: string; user: string; temperature?: number; timeoutMs?: number };
+type Prompt = {
+  system: string; user: string; temperature?: number; timeoutMs?: number;
+  /** A picture to read, as a data URL. */
+  image?: string;
+};
 
 async function chat(prompt: Prompt, extra: Record<string, unknown> = {}): Promise<string> {
   const payload = await postOpenRouter("chat/completions", {
@@ -17,7 +21,12 @@ async function chat(prompt: Prompt, extra: Record<string, unknown> = {}): Promis
     reasoning: { effort: "none" },
     messages: [
       { role: "system", content: prompt.system },
-      { role: "user", content: prompt.user },
+      {
+        role: "user",
+        content: prompt.image
+          ? [{ type: "text", text: prompt.user }, { type: "image_url", image_url: { url: prompt.image } }]
+          : prompt.user,
+      },
     ],
     ...extra,
   }, {

@@ -161,6 +161,14 @@ export const ImportDraftUpdateSchema = z.object({
     include: z.boolean().optional(),
     category: trimmedString.min(1).max(80).optional(),
   })).min(1).max(maxPayloadItems).optional(),
+  /** Corrections to a screenshot's balances. An empty assetId means "don't save this". */
+  balances: z.array(z.object({
+    index: z.number().int().min(0),
+    assetId: trimmedString.max(64).optional(),
+    amount: trimmedString.min(1).max(30).optional(),
+    currency: trimmedString.regex(/^[A-Z]{3}$/).optional(),
+    date: trimmedString.max(10).optional(),
+  })).min(1).max(100).optional(),
 });
 
 export const ImportDraftCommitSchema = z.object({ approval: z.string().max(64) });

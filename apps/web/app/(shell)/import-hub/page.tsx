@@ -18,15 +18,16 @@ export default async function ImportHubPage() {
         title="Catch Up"
       />
       <div className="import-grid">
-        <Card title="Bank Exports">
+        <Card title="Bank Exports and Balances">
           <ImportHubClient ownerOptions={ownerOptions} />
         </Card>
         <Card title="How It Works">
           <ol className="steps">
             <li>Export each account from your bank, any date range</li>
-            <li>Drop all the files in at once</li>
+            <li>Screenshot the balances of your super, loans and investments</li>
+            <li>Drop everything in at once</li>
             <li>Answer anything the app is unsure about</li>
-            <li>Check the new transactions and save</li>
+            <li>Check what is new and save</li>
           </ol>
         </Card>
       </div>

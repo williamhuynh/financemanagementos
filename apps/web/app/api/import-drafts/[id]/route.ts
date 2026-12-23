@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { DATA_RATE_LIMITS } from "../../../../lib/rate-limit";
 import { categorise } from "../../../../lib/imports/categorise";
 import { flipFile, settleSign } from "../../../../lib/imports/process-file";
+import { updateBalances } from "../../../../lib/imports/balances";
 import { reviewDraft } from "../../../../lib/imports/review";
 import { errorResponse, withDraft } from "../../../../lib/imports/route-helpers";
 import {
-  deleteDraftFiles, listDraftFiles, loadCategories, loadRecent, recallSign, saveDraftFile, setDraftStatus,
+  clearDraft, deleteDraftFiles, loadCategories, loadDraftContents, loadRecent, recallSign, saveDraftFile, saveScreenshot, setDraftStatus,
 } from "../../../../lib/imports/store";
 import { ImportDraftUpdateSchema, validateBody } from "../../../../lib/validations";
 
@@ -29,9 +30,17 @@ export async function PATCH(request: Request, { params }: Params) {
     if (draft.status !== "open") return errorResponse("This import is already being saved.", 409);
     const parsed = validateBody(ImportDraftUpdateSchema, await request.json());
     if (!parsed.success) return errorResponse(parsed.error, 400);
-    const { fileId, account, owner, positiveMeans, swapSign, rows: changes } = parsed.data;
+    const { fileId, account, owner, positiveMeans, swapSign, rows: changes, balances } = parsed.data;
 
-    const saved = (await listDraftFiles(ctx, draft.id)).find((item) => item.id === fileId);
+    const contents = await loadDraftContents(ctx, draft.id);
+    const shot = contents.screenshots.find((item) => item.id === fileId);
+    if (shot) {
+      const result = await updateBalances(ctx, shot, balances ?? []);
+      if ("error" in result) return errorResponse(result.error, 400);
+      await saveScreenshot(ctx, result.shot);
+      return NextResponse.json({ ok: true });
+    }
+    const saved = contents.files.find((item) => item.id === fileId);
     if (!saved) return errorResponse("File not found.", 404);
     let file = saved;
     const answered = new Set<string>();
@@ -93,10 +102,14 @@ export async function DELETE(request: Request, { params }: Params) {
   return withDraft(request, params, "write", DATA_RATE_LIMITS.delete, async (ctx, draft) => {
     if (draft.status !== "open") return errorResponse("This import is already being saved.", 409);
     const fileId = new URL(request.url).searchParams.get("file");
-    const files = (await listDraftFiles(ctx, draft.id)).filter((file) => !fileId || file.id === fileId);
-    if (fileId && files.length === 0) return errorResponse("File not found.", 404);
-    await deleteDraftFiles(ctx, files.map((file) => file.id));
-    if (!fileId) await setDraftStatus(ctx, draft.id, "undone");
+    if (!fileId) {
+      await clearDraft(ctx, draft.id);
+      await setDraftStatus(ctx, draft.id, "undone");
+      return NextResponse.json({ ok: true });
+    }
+    const { files, screenshots } = await loadDraftContents(ctx, draft.id);
+    if (![...files, ...screenshots].some((file) => file.id === fileId)) return errorResponse("File not found.", 404);
+    await deleteDraftFiles(ctx, [fileId]);
     return NextResponse.json({ ok: true });
   });
 }

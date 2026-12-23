@@ -3,12 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../../../lib/api-fetch";
 import type { Review } from "../../../lib/imports/review";
+import type { BalanceChange } from "../../../lib/imports/balances";
+import type { Missing } from "../../../lib/imports/missing";
+import { isImageFile, shrinkImage } from "../../../lib/imports/shrink-image";
 import type { ColumnMapping } from "../../../lib/imports/types";
 import CatchUpFile, { type FileChange } from "./CatchUpFile";
+import CatchUpMissing from "./CatchUpMissing";
+import CatchUpScreenshot from "./CatchUpScreenshot";
 
 type ReviewData = Review & { accounts: string[]; categories: string[] };
 type Upload = { key: number; file: File; status: "waiting" | "reading" | "error"; error?: string };
-type Saved = { draftId: string; count: number; undone: boolean };
+type Saved = { draftId: string; what: string; hasTransactions: boolean; undone: boolean };
 
 const PARALLEL_UPLOADS = 3;
 const JSON_HEADERS = { "Content-Type": "application/json" };
@@ -23,12 +28,21 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : "Something went wrong. Try again.";
 export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+const describe = ({ saveCount, balanceCount }: Pick<Review, "saveCount" | "balanceCount">) =>
+  [saveCount || !balanceCount ? plural(saveCount, "transaction") : "", balanceCount ? plural(balanceCount, "balance") : ""]
+    .filter(Boolean).join(" and ");
+/** Today where the user is, as YYYY-MM-DD. */
+const localToday = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+};
 
 export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[] }) {
   const [data, setData] = useState<ReviewData | null>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [busy, setBusy] = useState<"saving" | "undoing" | "updating" | null>(null);
   const [error, setError] = useState("");
+  const [missing, setMissing] = useState<Missing | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
   const draftId = useRef<string | null>(null);
@@ -37,6 +51,8 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
   const latestLoad = useRef(0);
   /** Dropped files by draft file ID, so columns can be corrected without dropping again. */
   const originals = useRef(new Map<string, File>());
+  /** Screenshots by draft file ID, shown from this browser because they are never stored. */
+  const [previews, setPreviews] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     if (!draftId.current) return;
@@ -45,6 +61,12 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
     // A slower, older response must not replace a newer one.
     if (turn === latestLoad.current) setData(review);
   }, []);
+
+  const loadMissing = useCallback(() => {
+    // Only a reminder, so a failure here should not get in the way.
+    request<Missing>("/api/import-drafts/missing").then(setMissing).catch(() => setMissing(null));
+  }, []);
+  useEffect(loadMissing, [loadMissing]);
 
   useEffect(() => {
     request<{ draft: { id: string } | null }>("/api/import-drafts")
@@ -64,13 +86,16 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
     return starting.current;
   };
 
-  const sendFile = async (file: File, fields: Record<string, string> = {}) => {
+  const sendFile = async (original: File, fields: Record<string, string> = {}) => {
+    const file = isImageFile(original) ? await shrinkImage(original) : original;
     const id = await ensureDraft();
     const form = new FormData();
     form.append("file", file);
+    form.append("today", localToday());
     for (const [key, value] of Object.entries(fields)) form.append(key, value);
     const created = await request<{ id: string }>(`/api/import-drafts/${id}/files`, { method: "POST", body: form });
-    originals.current.set(created.id, file);
+    if (isImageFile(file)) setPreviews((all) => ({ ...all, [created.id]: URL.createObjectURL(file) }));
+    else originals.current.set(created.id, file);
   };
 
   const readFiles = async (items: Upload[]) => {
@@ -115,7 +140,7 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
     setBusy(null);
   };
 
-  const updateFile = (fileId: string, body: FileChange) => change(() =>
+  const updateFile = (fileId: string, body: FileChange | { balances: BalanceChange[] }) => change(() =>
     request(`/api/import-drafts/${draftId.current}`, {
       method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ fileId, ...body }),
     }));
@@ -133,6 +158,8 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
     latestLoad.current += 1;
     draftId.current = null;
     originals.current.clear();
+    Object.values(previews).forEach((url) => URL.revokeObjectURL(url));
+    setPreviews({});
     setData(null);
     setUploads([]);
   };
@@ -168,7 +195,8 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
     try {
       await runUntilDone(`/api/import-drafts/${id}/commit`, { approval: data.approval });
       reset();
-      setSaved({ draftId: id, count: data.saveCount, undone: false });
+      setSaved({ draftId: id, what: describe(data), hasTransactions: data.saveCount > 0, undone: false });
+      loadMissing();
     } catch (reason) {
       await load().catch(() => {});
       setError(messageOf(reason));
@@ -183,6 +211,7 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
     try {
       await runUntilDone(`/api/import-drafts/${saved.draftId}/undo`, {});
       setSaved({ ...saved, undone: true });
+      loadMissing();
     } catch (reason) {
       setError(messageOf(reason));
     }
@@ -191,10 +220,17 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
 
   const files = data?.files ?? [];
   const reading = uploads.some((item) => item.status !== "error");
-  const questionCount = files.filter((file) => file.questions.length > 0).length;
+  const screenshots = data?.screenshots ?? [];
+  const nothingNew = !data || data.saveCount + data.balanceCount === 0;
+  const covered = {
+    accounts: new Set(files.map((file) => file.account)),
+    assets: new Set(screenshots.flatMap((shot) => shot.balances.map((balance) => balance.assetId))),
+  };
+  const questionCount = [...files, ...screenshots].filter((file) => file.questions.length > 0).length;
   const isResuming = data?.draft.status === "committing";
   // Files that need an answer come first.
-  const ordered = [...files].sort((a, b) => Number(b.questions.length > 0) - Number(a.questions.length > 0));
+  const questionsFirst = <T extends { questions: unknown[] }>(items: T[]) =>
+    [...items].sort((a, b) => Number(b.questions.length > 0) - Number(a.questions.length > 0));
 
   return (
     <div className="import-flow catch-up">
@@ -215,16 +251,16 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
           <input
             type="file"
             multiple
-            accept=".csv,.xlsx,.pdf"
-            aria-label="Add bank exports"
+            accept=".csv,.xlsx,.pdf,image/*"
+            aria-label="Add bank exports and screenshots"
             onChange={(event) => {
               addFiles(Array.from(event.target.files ?? []));
               event.target.value = "";
             }}
           />
           <span className="upload-icon">+</span>
-          <span className="row-title">{files.length ? "Add more files" : "Drop all your bank exports here"}</span>
-          <span className="row-sub">CSV, Excel or PDF. Overlapping dates are fine.</span>
+          <span className="row-title">{files.length + screenshots.length ? "Add more files" : "Drop bank exports and screenshots here"}</span>
+          <span className="row-sub">CSV, Excel or PDF for transactions. Screenshots for asset balances.</span>
         </label>
       ) : null}
 
@@ -253,7 +289,7 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
         </ul>
       ) : null}
 
-      {ordered.map((file) => (
+      {questionsFirst(files).map((file) => (
         <CatchUpFile
           key={file.id}
           file={file}
@@ -268,20 +304,32 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
         />
       ))}
 
+      {questionsFirst(screenshots).map((shot) => (
+        <CatchUpScreenshot
+          key={shot.id}
+          shot={shot}
+          assets={data?.assets ?? []}
+          imageUrl={previews[shot.id]}
+          disabled={busy !== null || isResuming}
+          onChange={(balances) => void updateFile(shot.id, { balances })}
+          onRemove={() => void removeFile(shot.id)}
+        />
+      ))}
+
       {error ? <div className="catch-up-warning" role="alert">{error}</div> : null}
 
-      {data && files.length > 0 ? (
+      {data && files.length + screenshots.length > 0 ? (
         <div className="catch-up-save">
           <button
             className="primary-btn"
             type="button"
-            disabled={busy !== null || reading || questionCount > 0 || (data.saveCount === 0 && !isResuming)}
+            disabled={busy !== null || reading || questionCount > 0 || (nothingNew && !isResuming)}
             onClick={() => void save()}
           >
             {busy === "saving" ? "Saving..."
               : isResuming ? "Finish saving"
-              : data.saveCount === 0 && questionCount === 0 ? "Nothing new to save"
-              : `Save ${plural(data.saveCount, "transaction")}`}
+              : nothingNew && questionCount === 0 ? "Nothing new to save"
+              : `Save ${describe(data)}`}
           </button>
           {!isResuming ? (
             <button className="ghost-btn" type="button" disabled={busy !== null || reading} onClick={() => void discard()}>
@@ -301,12 +349,14 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
         <div className="catch-up-done" role="status">
           <span>
             {saved.undone
-              ? `Removed ${plural(saved.count, "transaction")}.`
-              : `Saved ${plural(saved.count, "transaction")}.`}
+              ? `Removed ${saved.what}.`
+              : `Saved ${saved.what}.`}
           </span>
           {!saved.undone ? (
             <>
-              <a className="ghost-btn" href="/review">Review</a>
+              <a className="ghost-btn" href={saved.hasTransactions ? "/review" : "/assets"}>
+                {saved.hasTransactions ? "Review" : "See assets"}
+              </a>
               <button className="ghost-btn" type="button" disabled={busy !== null} onClick={() => void undo()}>
                 {busy === "undoing" ? "Undoing..." : "Undo"}
               </button>
@@ -314,6 +364,8 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
           ) : null}
         </div>
       ) : null}
+
+      {missing ? <CatchUpMissing missing={missing} covered={covered} /> : null}
     </div>
   );
 }
