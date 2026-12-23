@@ -3,6 +3,7 @@ import { fileNameHint, matchAccount, type AccountMatch } from "./match-account";
 import {
   buildRows, checkRunningBalance, inferMapping, isUsableMapping, layoutFingerprint, withDetectedSign,
 } from "./layout";
+import type { Report } from "./progress";
 import { flipRows, historyVote, resolveSign, type SignVote } from "./sign";
 import { askForMapping, readPdfText, readStatement, StatementTooSlowError } from "./statement";
 import {
@@ -24,18 +25,21 @@ type Reading = Pick<DraftFile, "fingerprint" | "mapping" | "balanceCheck" | "que
 
 export async function processFile(
   ctx: DraftContext, fileName: string, input: Buffer,
-  chosen: { columns?: ColumnMapping["columns"]; match?: AccountMatch } = {}
+  chosen: { columns?: ColumnMapping["columns"]; match?: AccountMatch } = {},
+  report: Report = () => {}
 ): Promise<Omit<DraftFile, "id">> {
   const fileType = detectType(input);
   if (input.length > MAX_FILE_BYTES) throw new ImportFileError("This file is over 4 MB. Export a shorter period.");
 
+  report({ step: "reading" });
   const reading = fileType === "pdf"
-    ? await readPdf(input)
+    ? await readPdf(input, report)
     : await readTable(ctx, await loadTable(fileType, input), chosen.columns);
   if (reading.rows.length > MAX_ROWS) {
     throw new ImportFileError(`This file has more than ${MAX_ROWS} rows. Export a shorter period.`);
   }
 
+  report({ step: "matching" });
   const { accountHint, ...details } = reading;
   const nameHint = fileNameHint(fileName);
   const hints = [
@@ -61,7 +65,7 @@ export async function processFile(
     if (setting) file = settleSign(file, recent.history, setting);
   }
   // Reading a PDF takes longest, and has no saved setting, so these overlap.
-  const [match, rows] = await Promise.all([matching, categorise(file.rows, categories, recent.past)]);
+  const [match, rows] = await Promise.all([matching, categorise(file.rows, categories, recent.past, report)]);
 
   return {
     ...file,
@@ -192,7 +196,7 @@ async function suggestMapping(table: Table) {
   return suggested && withDetectedSign(table, suggested);
 }
 
-async function readPdf(input: Buffer): Promise<Reading> {
+async function readPdf(input: Buffer, report: Report): Promise<Reading> {
   let text: string;
   try {
     text = await readPdfText(input);
@@ -202,7 +206,7 @@ async function readPdf(input: Buffer): Promise<Reading> {
   }
   if (!text.trim()) throw new ImportFileError("This PDF is a scan with no readable text. Try a CSV export.");
 
-  const { rows, accountHint, balanceCheck } = await readStatement(text).catch((error) => {
+  const { rows, accountHint, balanceCheck } = await readStatement(text, report).catch((error) => {
     console.error("Statement reading failed:", error instanceof Error ? error.message : "unknown error");
     throw new ImportFileError(error instanceof StatementTooSlowError
       ? "This statement took too long to read. Export a shorter period, or use a CSV export."

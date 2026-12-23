@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getClientIp, writeAuditLog } from "../../../../../lib/audit";
 import { DATA_RATE_LIMITS } from "../../../../../lib/rate-limit";
 import { commitDraft } from "../../../../../lib/imports/commit";
-import { errorResponse, withDraft, WORK_BUDGET_MS } from "../../../../../lib/imports/route-helpers";
+import { errorResponse, withDraft, withProgress, WORK_BUDGET_MS } from "../../../../../lib/imports/route-helpers";
 import { clearDraft } from "../../../../../lib/imports/store";
 import { ImportDraftCommitSchema, validateBody } from "../../../../../lib/validations";
 
@@ -22,15 +22,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const parsed = validateBody(ImportDraftCommitSchema, await request.json());
     if (!parsed.success) return errorResponse(parsed.error, 400);
 
-    const result = await commitDraft(ctx, draft, parsed.data.approval, ctx.currency, deadline);
-    if ("conflict" in result) return errorResponse(result.conflict, 409);
-    if (result.done) {
-      writeAuditLog(ctx.databases, ctx.config.databaseId, {
-        workspace_id: ctx.workspaceId, user_id: ctx.user.$id, action: "import",
-        resource_type: "import_draft", resource_id: draft.id,
-        summary: `Imported ${result.saved} transactions and ${result.balances} asset values`, ip_address: getClientIp(request),
-      });
-    }
-    return NextResponse.json(result);
+    return withProgress(request, async (report) => {
+      const result = await commitDraft(ctx, draft, parsed.data.approval, ctx.currency, deadline, report);
+      if ("conflict" in result) return errorResponse(result.conflict, 409);
+      if (result.done) {
+        writeAuditLog(ctx.databases, ctx.config.databaseId, {
+          workspace_id: ctx.workspaceId, user_id: ctx.user.$id, action: "import",
+          resource_type: "import_draft", resource_id: draft.id,
+          summary: `Imported ${result.saved} transactions and ${result.balances} asset values`, ip_address: getClientIp(request),
+        });
+      }
+      return NextResponse.json(result);
+    });
   });
 }
