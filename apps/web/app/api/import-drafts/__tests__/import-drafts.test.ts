@@ -81,7 +81,7 @@ describe("catch-up import", () => {
     expect(saved()).toHaveLength(0);
 
     await answer(id, { fileId: before.files[0].id, account: "Spend", owner: "Alex" });
-    await expect((await save(id)).json()).resolves.toEqual({ done: true, saved: 4 });
+    await expect((await save(id)).json()).resolves.toEqual({ done: true, saved: 4, balances: 0 });
     expect(saved().map((doc) => doc.amount)).toEqual(["-5.00", "-5.00", "100.00", "-50.00"]);
     expect(saved()[0]).toMatchObject({
       workspace_id: "ws1", date: "2024-07-01", account_name: "Spend", source_owner: "Alex", currency: "AUD", direction: "debit",

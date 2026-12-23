@@ -3574,6 +3574,90 @@ body.detail-panel-active .app-shell {
   overflow-wrap: anywhere;
 }
 
+.catch-up-shot {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin: 12px 0;
+}
+
+.catch-up-preview {
+  display: block;
+  width: 130px;
+  max-height: 280px;
+  object-fit: cover;
+  object-position: top;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.catch-up-balances {
+  list-style: none;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.catch-up-balances li {
+  display: grid;
+  gap: 6px;
+}
+
+.catch-up-balances li + li {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.catch-up-balances li.excluded .catch-up-balance-label,
+.catch-up-balances li.excluded .amount {
+  opacity: 0.6;
+}
+
+.catch-up-balance-label {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.catch-up-balance-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.catch-up-balance-fields .mapping-select,
+.catch-up-balance-fields .field-input {
+  width: auto;
+  max-width: 100%;
+}
+
+.catch-up-balance-fields input[inputmode="decimal"] {
+  width: 130px;
+}
+
+.catch-up-missing {
+  margin-top: 24px;
+  text-align: left;
+}
+
+.catch-up-missing ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.catch-up-missing li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .catch-up-done {
   padding: 14px 16px;
   border: 1px solid rgba(76, 195, 138, 0.6);
@@ -3594,6 +3678,14 @@ body.detail-panel-active .app-shell {
 }
 
 @media (max-width: 720px) {
+  .catch-up-shot {
+    flex-direction: column;
+  }
+
+  .catch-up-balances {
+    width: 100%;
+  }
+
   .catch-up-rows li {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }

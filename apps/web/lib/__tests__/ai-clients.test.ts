@@ -28,6 +28,13 @@ describe("askStructured", () => {
   const ask = () => askStructured(schema, "total", { system: "s", user: "u" });
   const chat = (content: string, finish_reason = "stop") => ({ choices: [{ finish_reason, message: { content } }] });
 
+  it("sends a picture with the same privacy rules", async () => {
+    reply(chat('{"total":3}'));
+    await askStructured(schema, "total", { system: "s", user: "u", image: "data:image/png;base64,AA" });
+    expect(sent().body.messages[1].content[1]).toEqual({ type: "image_url", image_url: { url: "data:image/png;base64,AA" } });
+    expect(sent().body.provider).toMatchObject({ only: ["fireworks"], zdr: true, data_collection: "deny" });
+  });
+
   it("pins one zero-retention provider and returns the checked answer", async () => {
     reply(chat('{"total":3}'));
     await expect(ask()).resolves.toEqual({ total: 3 });

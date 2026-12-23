@@ -68,6 +68,13 @@ const collections = [
     existing: true,
     attributes: [{ key: "draft_id", size: 64, required: false }],
     indexes: [{ key: "idx_workspace_draft", attributes: ["workspace_id", "draft_id"] }]
+  },
+  {
+    // Existing collection: the same optional field, for balances read from screenshots.
+    id: "asset_values",
+    existing: true,
+    attributes: [{ key: "draft_id", size: 64, required: false }],
+    indexes: [{ key: "idx_workspace_draft", attributes: ["workspace_id", "draft_id"] }]
   }
 ];
 

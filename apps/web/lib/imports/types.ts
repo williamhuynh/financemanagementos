@@ -36,4 +36,21 @@ export type ReviewRow = ParsedRow & { state: RowState; include: boolean };
 
 export type BalanceCheck = "ok" | "mismatch" | "unavailable";
 
-export type QuestionKind = "account" | "sign" | "columns";
+/** One balance read from a screenshot. */
+export type Balance = {
+  /** Position in the screenshot. Part of the stable record ID, so never renumber. */
+  index: number;
+  label: string;
+  /** Always positive: the asset's type says whether it is owed. */
+  valueCents: number;
+  /** Set only when the screenshot states a currency, otherwise the asset's own is used. */
+  currency: string;
+  date: string;
+  /** Empty when it matches nothing, or the user chose not to save it. */
+  assetId: string;
+  assetSure: boolean;
+};
+
+export type Screenshot = { id: string; fileName: string; institution: string; balances: Balance[] };
+
+export type QuestionKind = "account" | "sign" | "columns" | "asset";

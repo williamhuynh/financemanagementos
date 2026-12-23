@@ -25,7 +25,7 @@ Exporting "the last 12 months" from every bank must always be safe.
    - **Needs your input:** only what could not be settled, e.g. "Which account is this?"
    - **Balances:** old value to new value per asset, with the screenshot alongside. Large changes are flagged. The date defaults to today when none is visible, and is editable.
    - **Transactions:** new rows per account, with a count of skipped duplicates that can be expanded and overridden.
-   - **Still missing:** accounts and assets with no update this month.
+   - **Still missing:** accounts and assets with no update in the last 30 days. Accounts silent for over a year are treated as closed.
 4. **Approve.** Nothing reaches transactions or asset values before this. The whole batch can be undone.
 
 ## Principles
@@ -59,7 +59,7 @@ Exporting "the last 12 months" from every bank must always be safe.
 
 **PDF:** extract text as today, but also return opening and closing balances. Check that opening balance plus transactions equals closing balance, allowing for the reversed sign on credit cards. A mismatch is shown as a warning on that file.
 
-**Screenshot:** downscale in the browser, then DeepSeek returns the visible balances (label, amount, currency, date if shown) and any transactions.
+**Screenshot:** downscale in the browser, then DeepSeek returns the visible balances (label, amount, currency, date if shown). Transactions in a screenshot are not read; use an export for those. A balance shown in another currency is converted to the asset's own when saved.
 
 ### Identifying the account
 

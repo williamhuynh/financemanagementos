@@ -1,10 +1,11 @@
 import { Query } from "node-appwrite";
 import { COLLECTIONS } from "../collection-names";
+import { deleteBalances, prepareBalances, rememberBalances } from "./balances";
 import { UNCATEGORISED } from "./categorise";
 import { deleteImport } from "./delete-import";
 import { reviewDraft } from "./review";
 import {
-  deleteDraftFiles, isAppwriteError, listDraftFiles, rememberFile, setDraftStatus,
+  clearDraft, isAppwriteError, rememberFile, setDraftStatus,
   type Draft, type DraftContext, type DraftFile,
 } from "./store";
 import type { ReviewRow } from "./types";
@@ -12,7 +13,7 @@ import { centsToAmount } from "./values";
 
 const BATCH_SIZE = 25;
 
-export type Progress = { done: boolean; saved: number };
+export type Progress = { done: boolean; saved: number; balances: number };
 export type CommitResult = Progress | { conflict: string };
 
 /** Create a document, treating "already exists" as success so a retry is safe. */
@@ -34,13 +35,22 @@ const transactionId = (file: DraftFile, row: ReviewRow) => `${file.id}_${row.ind
 export async function commitDraft(
   ctx: DraftContext, draft: Draft, approval: string, currency: string, deadline: number
 ): Promise<CommitResult> {
-  const { review, files } = await reviewDraft(ctx, draft);
+  const { review, files, assets } = await reviewDraft(ctx, draft);
+  const progress = { saved: review.saveCount, balances: review.balanceCount };
   if (draft.status === "open") {
-    if (files.some((file) => file.questions.length > 0)) return { conflict: "Answer the open questions first." };
-    if (review.saveCount === 0) return { conflict: "There is nothing new to save." };
+    if ([...files, ...review.screenshots].some((file) => file.questions.length > 0)) return { conflict: "Answer the open questions first." };
+    if (review.saveCount + review.balanceCount === 0) return { conflict: "There is nothing new to save." };
     if (review.approval !== approval) return { conflict: "Something changed since you reviewed this. Check it again." };
-    await setDraftStatus(ctx, draft.id, "committing");
   }
+  // Exchange rates can be unavailable, so get them before anything is saved.
+  let balances;
+  try {
+    balances = await prepareBalances(ctx, draft.id, review.screenshots, assets, currency);
+  } catch (error) {
+    console.error("Exchange rate failed:", error instanceof Error ? error.message : "unknown error");
+    return { conflict: "Exchange rates are unavailable right now. Try again in a few minutes." };
+  }
+  if (draft.status === "open") await setDraftStatus(ctx, draft.id, "committing");
 
   for (const file of files) {
     const rows = file.rows.filter((row) => row.include);
@@ -60,7 +70,7 @@ export async function commitDraft(
     const written = await listWrittenIds(ctx, file.id);
     const missing = rows.filter((row) => !written.has(transactionId(file, row)));
     for (let start = 0; start < missing.length; start += BATCH_SIZE) {
-      if (Date.now() > deadline) return { done: false, saved: review.saveCount };
+      if (Date.now() > deadline) return { done: false, ...progress };
       await Promise.all(missing.slice(start, start + BATCH_SIZE).map((row) =>
         createOnce(ctx, COLLECTIONS.TRANSACTIONS, transactionId(file, row), toTransaction(ctx, file, row, currency))
       ));
@@ -68,16 +78,19 @@ export async function commitDraft(
     await ctx.databases.updateDocument(ctx.config.databaseId, COLLECTIONS.IMPORTS, file.id, { status: "imported" });
   }
 
+  for (const { id, data } of balances) await createOnce(ctx, COLLECTIONS.ASSET_VALUES, id, data);
+
   try {
     for (const file of files) await rememberFile(ctx, file);
+    await rememberBalances(ctx, review.screenshots);
   } catch (error) {
-    // The transactions are safe; at worst the user is asked again next time.
+    // What was saved is safe; at worst the user is asked again next time.
     console.error("Import memory not saved:", error instanceof Error ? error.message : "unknown error");
   }
   await setDraftStatus(ctx, draft.id, "committed");
-  // The transactions now hold this data, so do not keep a second copy.
-  await deleteDraftFiles(ctx, files.map((file) => file.id));
-  return { done: true, saved: review.saveCount };
+  // The saved records now hold this data, so do not keep a second copy.
+  await clearDraft(ctx, draft.id);
+  return { done: true, ...progress };
 }
 
 async function listWrittenIds(ctx: DraftContext, importId: string) {
@@ -125,7 +138,8 @@ export async function undoDraft(ctx: DraftContext, draft: Draft, deadline: numbe
       if (!finished) return { done: false };
     }
   }
-  await deleteDraftFiles(ctx, (await listDraftFiles(ctx, draft.id)).map((file) => file.id));
+  await deleteBalances(ctx, draft.id);
+  await clearDraft(ctx, draft.id);
   await setDraftStatus(ctx, draft.id, "undone");
   return { done: true };
 }
