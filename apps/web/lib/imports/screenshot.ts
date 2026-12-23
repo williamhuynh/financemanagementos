@@ -102,10 +102,11 @@ async function suggestAssets(
   const open = matched.filter((balance) => !balance.assetId);
   if (open.length === 0) return matched;
   const options = Object.fromEntries(assets.map((asset, i) => [`a${i}`, `${asset.name} (${asset.type.replace(/_/g, " ")})`]));
+  // Stricter wording made Jev doubt plain matches. Wrong guesses still fall below its threshold.
   const answers = await decide(
     { app: institution || "unknown", balances: Object.fromEntries(open.map(({ index, label }) => [`b${index}`, label])) },
     Object.fromEntries(open.map(({ index }) => [`b${index}`, {
-      instructions: `Which asset is balance b${index} the value of? Choose one only if the app name and label clearly identify it. A total across several accounts matches only an asset for that whole portfolio.`,
+      instructions: `The user took a screenshot of a finance app to update one of their assets. Which asset does balance b${index} belong to? Asset names are the user's own, so they may be longer or shorter than the app's name.`,
       options,
     }]))
   );
