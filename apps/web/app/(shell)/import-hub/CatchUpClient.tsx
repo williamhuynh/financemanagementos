@@ -251,7 +251,7 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
           <input
             type="file"
             multiple
-            accept=".csv,.xlsx,.pdf,image/*"
+            // No `accept`: some phones label CSV files differently and grey them out.
             aria-label="Add bank exports and screenshots"
             onChange={(event) => {
               addFiles(Array.from(event.target.files ?? []));

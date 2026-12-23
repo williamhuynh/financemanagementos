@@ -667,7 +667,12 @@ export default function ImportClient({ ownerOptions }: ImportClientProps) {
 
   const detectAndProcess = (file: File) => {
     const ext = file.name.toLowerCase().split(".").pop();
-    const detectedType = ext === "pdf" ? "pdf" as const : "csv" as const;
+    // The picker shows every file, because some phones grey out CSV files otherwise.
+    if (file.type.startsWith("image/") || /^xlsx?$/.test(ext ?? "")) {
+      setStatus("Use a CSV or PDF file here.");
+      return;
+    }
+    const detectedType = ext === "pdf" || file.type === "application/pdf" ? "pdf" as const : "csv" as const;
     setFileType(detectedType);
     setSelectedFile(file);
     resetFileState();
@@ -846,7 +851,7 @@ export default function ImportClient({ ownerOptions }: ImportClientProps) {
           onDragLeave={() => setIsDragActive(false)}
           onDrop={handleDrop}
         >
-          <input type="file" accept=".csv,.pdf" onChange={handleFileChange} />
+          <input type="file" onChange={handleFileChange} />
           <span className="upload-icon">+</span>
           <span className="row-title">Drop or browse CSV / PDF</span>
           <span className="row-sub">{fileName || "No file selected"}</span>
