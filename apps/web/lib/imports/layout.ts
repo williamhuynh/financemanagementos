@@ -160,6 +160,8 @@ function readAmount([single, debit, credit]: string[], invert: boolean): number 
 export function checkRunningBalance(rows: ParsedRow[]): BalanceCheck {
   const usable = rows.filter((row) => !row.invalid && typeof row.balanceCents === "number");
   if (usable.length < 3 || usable.length < rows.length * 0.8) return "unavailable";
+  // Some card exports write 0.00 on every row, which says nothing about the transactions.
+  if (usable.every((row) => row.balanceCents === usable[0].balanceCents)) return "unavailable";
   let oldestFirst = 0;
   let newestFirst = 0;
   for (let i = 1; i < usable.length; i += 1) {

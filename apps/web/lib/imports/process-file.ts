@@ -4,7 +4,7 @@ import {
   buildRows, checkRunningBalance, inferMapping, isUsableMapping, layoutFingerprint, withDetectedSign,
 } from "./layout";
 import { flipRows, historyVote, resolveSign, type SignVote } from "./sign";
-import { askForMapping, readPdfText, readStatement } from "./statement";
+import { askForMapping, readPdfText, readStatement, StatementTooSlowError } from "./statement";
 import {
   loadCategories, loadRecent, loadStored, makeHint, recallAccounts, recallMapping, recallSign,
   type DraftContext, type DraftFile,
@@ -204,7 +204,9 @@ async function readPdf(input: Buffer): Promise<Reading> {
 
   const { rows, accountHint, balanceCheck } = await readStatement(text).catch((error) => {
     console.error("Statement reading failed:", error instanceof Error ? error.message : "unknown error");
-    throw new ImportFileError("This statement could not be read. Try again, or use a CSV export.");
+    throw new ImportFileError(error instanceof StatementTooSlowError
+      ? "This statement took too long to read. Export a shorter period, or use a CSV export."
+      : "This statement could not be read. Try again, or use a CSV export.");
   });
   if (rows.length === 0) throw new ImportFileError("No transactions were found in this file.");
   return { fingerprint: "", mapping: null, questions: [], warnings: [], sample: null, rows, accountHint, balanceCheck };
