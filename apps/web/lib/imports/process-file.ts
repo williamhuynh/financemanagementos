@@ -26,10 +26,7 @@ export async function processFile(
   ctx: DraftContext, fileName: string, input: Buffer,
   chosen: { columns?: ColumnMapping["columns"]; match?: AccountMatch } = {}
 ): Promise<Omit<DraftFile, "id">> {
-  const fileType = fileName.split(".").pop()?.toLowerCase();
-  if (fileType !== "csv" && fileType !== "xlsx" && fileType !== "pdf") {
-    throw new ImportFileError("Use a CSV, Excel (.xlsx) or PDF file.");
-  }
+  const fileType = detectType(input);
   if (input.length > MAX_FILE_BYTES) throw new ImportFileError("This file is over 4 MB. Export a shorter period.");
 
   const reading = fileType === "pdf"
@@ -113,6 +110,19 @@ export function dateRange(rows: ParsedRow[]): [string, string] | null {
 async function loadStoredFor(ctx: DraftContext, rows: ParsedRow[]) {
   const range = dateRange(rows);
   return range ? loadStored(ctx, ...range) : [];
+}
+
+/** Phones can rename a download or drop its extension, so go by what is inside. */
+function detectType(input: Buffer): DraftFile["fileType"] {
+  const start = input.subarray(0, 1024);
+  if (start.includes("%PDF-")) return "pdf";
+  if (start.toString("latin1", 0, 4) === "PK\x03\x04") return "xlsx";
+  if (start.toString("hex", 0, 4) === "d0cf11e0") {
+    throw new ImportFileError("This is an older Excel file. Save it as .xlsx or CSV and try again.");
+  }
+  // Text never contains a zero byte, but almost every other kind of file does.
+  if (start.includes(0)) throw new ImportFileError("Use a CSV, Excel (.xlsx) or PDF file, or a screenshot.");
+  return "csv";
 }
 
 async function loadTable(fileType: "csv" | "xlsx", input: Buffer): Promise<Table> {

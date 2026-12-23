@@ -350,6 +350,25 @@ describe("catch-up import", () => {
     expect((await look(id)).files).toHaveLength(1);
   });
 
+  it("recognises a file by its contents when a phone changes its name", async () => {
+    const id = await newDraft();
+    for (const name of ["transactions", "transactions.csv.txt", "transactions.xls"]) {
+      expect((await drop(id, name, JULY)).status, name).toBe(201);
+    }
+    expect((await look(id)).files.map((file) => file.fileType)).toEqual(["csv", "csv", "csv"]);
+  });
+
+  it("says what to use instead of an old Excel file or another kind of file", async () => {
+    const id = await newDraft();
+    const error = async (bytes: number[]) => {
+      const form = new FormData();
+      form.append("file", new File([new Uint8Array(bytes)], "statement.csv"));
+      return (await (await addFile(new Request(URL_BASE, { method: "POST", body: form }), params(id))).json()).error;
+    };
+    expect(await error([0xd0, 0xcf, 0x11, 0xe0, 0xa1])).toContain("older Excel file");
+    expect(await error([1, 2, 0, 3])).toContain("Use a CSV");
+  });
+
   it("refuses a file that mixes accounts", async () => {
     const id = await newDraft();
     const response = await drop(id, "all.csv", "Date,Account Number,Description,Amount\n01/07/2024,111,A,-1\n02/07/2024,222,B,-2");
