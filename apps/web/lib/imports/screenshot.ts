@@ -84,6 +84,24 @@ async function readImage(input: Buffer) {
   }
 }
 
+/** Words that many apps and assets share, so they identify none of them. */
+const COMMON_WORDS = new Set([
+  "account", "app", "au", "australia", "bank", "banking", "cash", "fund", "funds", "group", "home", "invest",
+  "investing", "investment", "investments", "loan", "loans", "mortgage", "online", "portfolio", "savings", "shares",
+  "super", "superannuation", "the", "trade", "trading", "us",
+]);
+
+/** The only asset named after this app, such as "Charles Schwab US" for "Schwab". */
+export function findByApp<T extends { name: string }>(institution: string, assets: T[]): T | null {
+  const words = normaliseText(institution).split(" ").filter((word) => word.length > 1 && !COMMON_WORDS.has(word));
+  if (words.length === 0) return null;
+  const named = assets.filter((asset) => {
+    const name = normaliseText(asset.name).split(" ");
+    return words.every((word) => name.includes(word));
+  });
+  return named.length === 1 ? named[0] : null;
+}
+
 async function suggestAssets(
   ctx: DraftContext, institution: string, balances: Balance[], assets: Asset[]
 ): Promise<Balance[]> {
@@ -94,9 +112,12 @@ async function suggestAssets(
     const names = [balance.label, `${institution} ${balance.label}`].map(normaliseText);
     const same = assets.filter((asset) => names.includes(normaliseText(asset.name)));
     // A one-word name such as "Cash" may belong to something else.
-    return same.length === 1
-      ? { ...balance, assetId: same[0].id, assetSure: normaliseText(same[0].name).includes(" ") }
-      : balance;
+    if (same.length === 1) {
+      return { ...balance, assetId: same[0].id, assetSure: normaliseText(same[0].name).includes(" ") };
+    }
+    // With several balances, the app name alone cannot say which one is the asset.
+    const named = balances.length === 1 ? findByApp(institution, assets) : null;
+    return named ? { ...balance, assetId: named.id } : balance;
   }));
 
   const open = matched.filter((balance) => !balance.assetId);

@@ -90,6 +90,20 @@ async function importShot(assetId: string) {
 }
 
 describe("screenshots", () => {
+  it("suggests the one asset named after the app when the AI is unsure, but not for several balances", async () => {
+    await asset("sch", "Charles Schwab US", { type: "shares", currency: "USD" });
+    await asset("sup", "Sam Super");
+    seen = { institution: "Schwab", balances: [{ label: "Total Value", amount: "$12,000.00" }] };
+    const one = await newDraft();
+    await drop(one);
+    expect((await look(one)).screenshots[0]).toMatchObject({ questions: [], balances: [{ assetId: "sch", assetSure: false }] });
+
+    seen.balances.push({ label: "Joint", amount: "$500.00" });
+    await drop(one, "2026-12-10", [0xff, 0xd8, 0xff, 0xe1]);
+    const second = (await look(one)).screenshots.find((shot) => shot.balances.length === 2);
+    expect(second!.balances.map((balance) => balance.assetId)).toEqual(["", ""]);
+  });
+
   it("asks which asset, saves it once, and undo removes only what was added", async () => {
     await asset("sup", "Sam Super");
     await value("v1", "sup", "11000", "2026-10-31T02:00:00.000Z");
