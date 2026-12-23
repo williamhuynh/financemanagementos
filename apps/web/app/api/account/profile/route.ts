@@ -80,7 +80,7 @@ export async function PATCH(request: Request) {
         parsed.data.oldPassword
       );
 
-      // A new password also disconnects Claude. The password has changed either way.
+      // A new password also disconnects every app. The password has changed either way.
       const config = getServerConfig();
       if (config) {
         await sessionClient.account.get()

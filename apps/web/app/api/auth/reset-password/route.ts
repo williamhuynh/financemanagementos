@@ -42,7 +42,7 @@ export async function POST(request: Request) {
 
     await account.updateRecovery(userId, secret, password);
 
-    // A new password also disconnects Claude. The password has changed either way.
+    // A new password also disconnects every app. The password has changed either way.
     const config = getServerConfig();
     if (config) {
       await removeUserConnections(new Databases(client), config.databaseId, userId)

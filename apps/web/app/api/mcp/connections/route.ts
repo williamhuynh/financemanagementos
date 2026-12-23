@@ -20,7 +20,7 @@ export async function DELETE(request: Request) {
     writeAuditLog(ctx.databases, ctx.config.databaseId, {
       workspace_id: ctx.workspaceId, user_id: ctx.user.$id, action: "delete",
       resource_type: "mcp_connection", resource_id: id,
-      summary: "Disconnected Claude", ip_address: getClientIp(request),
+      summary: "Disconnected an app", ip_address: getClientIp(request),
     });
     return NextResponse.json({ ok: true });
   });

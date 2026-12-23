@@ -8,7 +8,7 @@ import { ConnectorApprovalSchema, validateBody } from "../../../../lib/validatio
 
 export const dynamic = "force-dynamic";
 
-/** Record that the signed-in user allowed Claude in, and say where to send the browser. */
+/** Record that the signed-in user allowed an app in, and say where to send the browser. */
 export async function POST(request: Request) {
   const blocked = await rateLimit(request, DATA_RATE_LIMITS.write);
   if (blocked) return blocked;

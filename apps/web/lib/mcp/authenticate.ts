@@ -4,7 +4,7 @@ import type { ApiContext } from "../workspace-types";
 import { readAccessToken } from "./oauth";
 
 /**
- * Turn Claude's access token into the same context a signed-in request has.
+ * Turn an app's access token into the same context a signed-in request has.
  * The user, their membership and their role are checked again on every call.
  */
 export async function authenticate(request: Request): Promise<ApiContext | null> {

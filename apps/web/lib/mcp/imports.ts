@@ -50,7 +50,7 @@ const showBalance = (balance: ReviewBalance, assets: Map<string, { name: string;
 export type RowPage = { fileId: string; show: "needs_check" | "all"; offset: number };
 const ROWS_PER_PAGE = 100;
 
-/** The unfinished import as Claude sees it: a summary, plus one page of a file's rows on request. */
+/** The unfinished import as a connected app sees it: a summary, plus one page of a file's rows on request. */
 export async function describeImport(ctx: DraftContext, page?: RowPage) {
   const draft = await findOpenDraft(ctx);
   if (!draft) {
@@ -147,7 +147,7 @@ export async function proposeBalances(ctx: DraftContext, { source, balances }: P
       ...existing, balances: existing.balances.map((balance, i) => (read[i].assetId ? read[i] : balance)),
     });
   } else {
-    await addScreenshot(ctx, draft.id, { fileName: `From Claude: ${source}`.slice(0, 160), institution: source, balances: read });
+    await addScreenshot(ctx, draft.id, { fileName: `From a connected app: ${source}`.slice(0, 160), institution: source, balances: read });
   }
   return describeImport(ctx);
 }

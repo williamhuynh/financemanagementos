@@ -35,7 +35,7 @@ const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use YYYY-MM.");
 type Annotations = { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: false };
 const READS: Annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const DRAFTS: Annotations = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
-/** Changes saved records, so Claude should ask the user first. */
+/** Changes saved records, so the app should ask the user first. */
 const SAVES: Annotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
 
 /** The tools for one signed-in user. Those their role does not allow are left out. */
@@ -67,7 +67,7 @@ export function buildServer(ctx: ApiContext): McpServer {
   const audit = (action: "import" | "delete", draftId: string, summary: string) =>
     writeAuditLog(ctx.databases, ctx.config.databaseId, {
       workspace_id: ctx.workspaceId, user_id: ctx.user.$id, action,
-      resource_type: "import_draft", resource_id: draftId, summary: `${summary} through Claude`,
+      resource_type: "import_draft", resource_id: draftId, summary: `${summary} through a connected app`,
     });
 
   tool("whats_missing", "read", READS, {
