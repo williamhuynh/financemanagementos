@@ -104,6 +104,7 @@ Commit re-checks duplicates against current data. Transaction IDs are derived fr
 1. **Catch-up import:** AI clients, drafts, drop zone, CSV and PDF, account matching, duplicate check, review, commit and undo.
 2. **Screenshots and balances:** image reading, asset matching, balance review, "Still missing".
 3. **MCP server:** tools to list what is missing, read a draft, answer its questions, propose balances and commit after explicit confirmation. Needs its own login design (OAuth). Claude works on files already uploaded to the app, not on bulk rows pasted through tool calls.
+   Built 2026-12-23: see "Claude connector" in `CLAUDE.md`. Connections last 60 days after their last use; access tokens last an hour.
 
 The current import screen stays until phase 1 has been used on real files.
 

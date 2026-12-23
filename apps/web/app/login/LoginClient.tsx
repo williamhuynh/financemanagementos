@@ -16,7 +16,8 @@ export default function LoginClient() {
 
   const nextPath = useMemo(() => {
     const candidate = searchParams.get("next");
-    if (candidate && candidate.startsWith("/")) {
+    // One leading slash only: "//site.com" and "/\\site.com" lead to another site.
+    if (candidate && /^\/(?![/\\])/.test(candidate)) {
       return candidate;
     }
     return "/dashboard";

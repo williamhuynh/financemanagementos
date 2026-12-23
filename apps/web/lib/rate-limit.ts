@@ -280,6 +280,8 @@ export const DATA_RATE_LIMITS = {
   importEdit: { limit: 120, windowMs: 60 * 1000 },
   /** AI/external API calls: 10 per minute */
   ai: { limit: 10, windowMs: 60 * 1000 },
+  /** Claude connector: calls and token requests share a few Anthropic addresses, so allow plenty */
+  mcp: { limit: 300, windowMs: 60 * 1000 },
   /** Export: 3 per minute */
   export: { limit: 3, windowMs: 60 * 1000 },
   /** Account deletion: 1 per 15 minutes */

@@ -16,6 +16,8 @@ export const COLLECTIONS = {
   IMPORT_MEMORY: 'import_memory',
   AUDIT_LOGS: 'audit_logs',
   SUGGESTIONS: 'suggestions',
+  MCP_CONNECTIONS: 'mcp_connections',
+  MCP_TOKENS: 'mcp_tokens',
 } as const;
 
 export type CollectionName = typeof COLLECTIONS[keyof typeof COLLECTIONS];

@@ -7,6 +7,15 @@ const nextConfig = {
   transpilePackages: ["@tandemly/ui"],
   serverExternalPackages: ["pdf-parse", "pdfjs-dist"],
 
+  // Another site must not be able to frame the page that grants access.
+  headers: async () => [{
+    source: "/oauth/authorize",
+    headers: [
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+    ],
+  }],
+
   // Ensure pdfjs-dist worker file is included in Vercel Lambda bundles.
   // The worker is loaded via a /*webpackIgnore*/ dynamic import inside
   // pdfjs-dist, so file tracers miss it.  We also pre-load it in

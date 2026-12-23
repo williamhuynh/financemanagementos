@@ -1,0 +1,49 @@
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { getApiContext } from "../../../lib/api-auth";
+import { COLLECTIONS } from "../../../lib/collection-names";
+import { answerUrl, originOf, readAccessRequest } from "../../../lib/mcp/oauth";
+import { hasPermission } from "../../../lib/workspace-permissions";
+import AuthorizeClient from "./AuthorizeClient";
+
+export const dynamic = "force-dynamic";
+
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+/** Where Claude sends the user to ask for access. */
+export default async function AuthorizePage({ searchParams }: Props) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams)) {
+    if (typeof value === "string") query.set(key, value);
+  }
+  const ctx = await getApiContext();
+  if (!ctx) redirect(`/login?next=${encodeURIComponent(`/oauth/authorize?${query}`)}`);
+
+  const origin = originOf(await headers());
+  const access = readAccessRequest(query, origin);
+  if (!access) {
+    return (
+      <div className="auth-page">
+        <div className="card auth-card">
+          <div className="eyebrow">Tandemly</div>
+          <h1 className="auth-title">This link is not valid</h1>
+          <p className="auth-sub">Go back to Claude and connect Tandemly again.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const workspace = await ctx.databases.getDocument(ctx.config.databaseId, COLLECTIONS.WORKSPACES, ctx.workspaceId);
+  return (
+    <AuthorizeClient
+      app={access.app}
+      workspaceId={ctx.workspaceId}
+      workspaceName={String(workspace.name)}
+      email={ctx.user.email}
+      canSave={hasPermission(ctx.role, "write")}
+      canUndo={hasPermission(ctx.role, "delete")}
+      query={query.toString()}
+      cancelUrl={answerUrl(access, origin, { error: "access_denied" })}
+    />
+  );
+}

@@ -88,6 +88,30 @@ body.detail-panel-active .app-shell {
   width: 100%;
 }
 
+.connect-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.connect-actions .ghost-btn {
+  text-decoration: none;
+}
+
+.connect-actions {
+  margin-top: 20px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.connect-url {
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
 .auth-hint {
   margin-top: 14px;
   color: var(--text-secondary);
