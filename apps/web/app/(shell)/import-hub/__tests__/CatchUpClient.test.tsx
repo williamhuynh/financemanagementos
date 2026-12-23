@@ -147,4 +147,48 @@ describe("CatchUpClient", () => {
     expect(await screen.findByRole("button", { name: "Nothing new to save" })).toBeDisabled();
     expect(screen.getByText("0 new, 1 duplicate. Money out 5.00, money in 0.00.")).toBeInTheDocument();
   });
+
+  it("shows how far a save has got", async () => {
+    files = [reviewFile()];
+    const usual = vi.mocked(apiFetch).getMockImplementation()!;
+    let line: (value: unknown) => void = () => {};
+    vi.mocked(apiFetch).mockImplementation(async (input, init) => {
+      if (!String(input).endsWith("/commit")) return usual(input, init);
+      const body = new ReadableStream({
+        start(controller) {
+          line = (value) => controller.enqueue(new TextEncoder().encode(`${JSON.stringify(value)}\n`));
+        },
+      });
+      return new Response(body, { headers: { "Content-Type": "application/x-ndjson" } });
+    });
+    render(<CatchUpClient ownerOptions={["Joint"]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Save 1 transaction" }));
+    expect(await screen.findByRole("progressbar", { name: "Saving" })).toBeInTheDocument();
+    line({ progress: { step: "saving", done: 325, total: 973 } });
+    expect(await screen.findByRole("progressbar", { name: "Saving 325 of 973" })).toBeInTheDocument();
+    line({ status: 200, body: { done: true } });
+    expect(await screen.findByText("Saved 1 transaction.")).toBeInTheDocument();
+  });
+
+  it("says plainly when the connection drops during an upload", async () => {
+    const usual = vi.mocked(apiFetch).getMockImplementation()!;
+    vi.mocked(apiFetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/files")) throw new TypeError("Failed to fetch");
+      return usual(input, init);
+    });
+    render(<CatchUpClient ownerOptions={["Joint"]} />);
+    drop("a.csv");
+    expect(await screen.findByText(/The connection dropped/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("gives one shop's rows a category together", async () => {
+    const base = { ...reviewFile().rows[0], category: "Uncategorised" };
+    files = [reviewFile({ rows: [{ ...base, description: "Kiosk 12" }, { ...base, index: 1, description: "Kiosk 98", date: "2024-07-02" }] })];
+    render(<CatchUpClient ownerOptions={["Joint"]} />);
+    fireEvent.change(await screen.findByLabelText("Category for every Kiosk 12"), { target: { value: "Food" } });
+    await waitFor(() => expect(calls()).toContain("PATCH /api/import-drafts/d1"));
+    const patch = vi.mocked(apiFetch).mock.calls.find(([, init]) => init?.method === "PATCH");
+    expect(JSON.parse(String(patch![1]!.body)).rows).toEqual([{ index: 0, category: "Food" }, { index: 1, category: "Food" }]);
+  });
 });

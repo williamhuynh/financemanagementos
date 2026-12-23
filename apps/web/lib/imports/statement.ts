@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { askStructured } from "../ai/extract";
 import { MAX_DESCRIPTION } from "./duplicates";
+import type { Report } from "./progress";
 import { splitStatement } from "./split-statement";
 import type { Table } from "./table";
 import { COLUMN_TYPES, type BalanceCheck, type ColumnMapping, type ParsedRow } from "./types";
@@ -60,12 +61,14 @@ function askForPart(user: string, timeoutMs: number): Promise<Answer> {
 }
 
 /** Read every part, several at a time. One missing part fails the whole statement. */
-async function readParts(text: string): Promise<Answer[]> {
+async function readParts(text: string, report: Report): Promise<Answer[]> {
   const { heading, parts } = splitStatement(text);
   const deadline = Date.now() + READING_MS;
   const answers: Answer[] = new Array(parts.length);
   let next = 0;
+  let done = 0;
   let failed = false;
+  report({ step: "reading", done, total: parts.length });
 
   const ask = (index: number) => {
     const left = deadline - Date.now();
@@ -81,6 +84,7 @@ async function readParts(text: string): Promise<Answer[]> {
       try {
         // One slow or garbled reply should not lose a long statement.
         answers[index] = await (parts.length === 1 ? ask(index) : (async () => ask(index))().catch(() => ask(index)));
+        report({ step: "reading", done: ++done, total: parts.length });
       } catch (error) {
         failed = true;
         const timedOut = error instanceof Error && error.name === "TimeoutError";
@@ -92,8 +96,8 @@ async function readParts(text: string): Promise<Answer[]> {
   return answers;
 }
 
-export async function readStatement(text: string): Promise<Statement> {
-  const answers = await readParts(text);
+export async function readStatement(text: string, report: Report = () => {}): Promise<Statement> {
+  const answers = await readParts(text, report);
   const first = answers[0];
   const last = answers[answers.length - 1];
 

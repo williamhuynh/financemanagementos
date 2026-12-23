@@ -1,14 +1,14 @@
 import { Query } from "node-appwrite";
 import { COLLECTIONS } from "../collection-names";
 import { deleteBalances, prepareBalances, rememberBalances } from "./balances";
-import { UNCATEGORISED } from "./categorise";
 import { deleteImport } from "./delete-import";
 import { reviewDraft } from "./review";
 import {
   clearDraft, isAppwriteError, rememberFile, setDraftStatus,
   type Draft, type DraftContext, type DraftFile,
 } from "./store";
-import type { ReviewRow } from "./types";
+import type { Report } from "./progress";
+import { UNCATEGORISED, type ReviewRow } from "./types";
 import { centsToAmount } from "./values";
 
 const BATCH_SIZE = 25;
@@ -33,7 +33,8 @@ const transactionId = (file: DraftFile, row: ReviewRow) => `${file.id}_${row.ind
  * carries on where it left off.
  */
 export async function commitDraft(
-  ctx: DraftContext, draft: Draft, approval: string, currency: string, deadline: number
+  ctx: DraftContext, draft: Draft, approval: string, currency: string, deadline: number,
+  report: Report = () => {}
 ): Promise<CommitResult> {
   const { review, files, assets } = await reviewDraft(ctx, draft);
   const progress = { saved: review.saveCount, balances: review.balanceCount };
@@ -52,6 +53,13 @@ export async function commitDraft(
   }
   if (draft.status === "open") await setDraftStatus(ctx, draft.id, "committing");
 
+  let saved = 0;
+  const reportSaved = (more: number) => {
+    saved += more;
+    report({ step: "saving", done: saved, total: review.saveCount });
+  };
+  reportSaved(0);
+
   for (const file of files) {
     const rows = file.rows.filter((row) => row.include);
     if (rows.length === 0) continue;
@@ -69,15 +77,19 @@ export async function commitDraft(
 
     const written = await listWrittenIds(ctx, file.id);
     const missing = rows.filter((row) => !written.has(transactionId(file, row)));
+    reportSaved(rows.length - missing.length);
     for (let start = 0; start < missing.length; start += BATCH_SIZE) {
       if (Date.now() > deadline) return { done: false, ...progress };
-      await Promise.all(missing.slice(start, start + BATCH_SIZE).map((row) =>
+      const batch = missing.slice(start, start + BATCH_SIZE);
+      await Promise.all(batch.map((row) =>
         createOnce(ctx, COLLECTIONS.TRANSACTIONS, transactionId(file, row), toTransaction(ctx, file, row, currency))
       ));
+      reportSaved(batch.length);
     }
     await ctx.databases.updateDocument(ctx.config.databaseId, COLLECTIONS.IMPORTS, file.id, { status: "imported" });
   }
 
+  report({ step: "finishing" });
   for (const { id, data } of balances) await createOnce(ctx, COLLECTIONS.ASSET_VALUES, id, data);
 
   try {

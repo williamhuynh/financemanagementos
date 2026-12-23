@@ -1,5 +1,7 @@
 /** Shared shapes for the catch-up import engine. Amounts are integer cents. */
 
+export const UNCATEGORISED = "Uncategorised";
+
 export const COLUMN_TYPES = [
   "ignore", "date", "description", "amount", "debit",
   "credit", "account", "category", "currency", "balance",

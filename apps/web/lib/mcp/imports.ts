@@ -1,5 +1,5 @@
 import { loadAssets, recallAsset, updateBalances, type ReviewBalance } from "../imports/balances";
-import { UNCATEGORISED } from "../imports/categorise";
+import { UNCATEGORISED } from "../imports/types";
 import { reviewDraft } from "../imports/review";
 import {
   addScreenshot, createDraft, findLastSaved, findOpenDraft, loadCategories, loadDraftContents, loadRecent, saveScreenshot, type DraftContext,

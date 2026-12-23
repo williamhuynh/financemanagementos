@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { DATA_RATE_LIMITS } from "../../../../../lib/rate-limit";
 import { MAX_FILE_BYTES, processFile } from "../../../../../lib/imports/process-file";
 import { isImage, readScreenshot } from "../../../../../lib/imports/screenshot";
-import { errorResponse, withDraft } from "../../../../../lib/imports/route-helpers";
+import { errorResponse, withDraft, withProgress } from "../../../../../lib/imports/route-helpers";
 import { addDraftFile, addScreenshot, deleteDraftFiles, hasDraftFile, loadDraftContents, uploadId } from "../../../../../lib/imports/store";
 import type { ColumnMapping } from "../../../../../lib/imports/types";
 import { ImportColumnsSchema, validateBody } from "../../../../../lib/validations";
@@ -35,8 +35,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (await hasDraftFile(ctx, uploaded)) return NextResponse.json({ id: uploaded });
 
     if (isImage(input)) {
-      const shot = await readScreenshot(ctx, file.name, input, String(form.get("today") ?? ""));
-      return NextResponse.json({ id: await addScreenshot(ctx, draft.id, shot, uploaded) }, { status: 201 });
+      return withProgress(request, async (report) => {
+        report({ step: "reading" });
+        const shot = await readScreenshot(ctx, file.name, input, String(form.get("today") ?? ""));
+        return NextResponse.json({ id: await addScreenshot(ctx, draft.id, shot, uploaded) }, { status: 201 });
+      });
     }
 
     let columns: ColumnMapping["columns"] | undefined;
@@ -58,15 +61,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       : undefined;
     if (typeof replace === "string" && !previous) return errorResponse("File not found.", 404);
 
-    const result = await processFile(ctx, file.name, input, {
-      columns,
-      // Keep the account already chosen for this file.
-      match: previous?.account
-        ? { account: { name: previous.account, owner: previous.owner }, sure: previous.accountSure }
-        : undefined,
+    return withProgress(request, async (report) => {
+      const result = await processFile(ctx, file.name, input, {
+        columns,
+        // Keep the account already chosen for this file.
+        match: previous?.account
+          ? { account: { name: previous.account, owner: previous.owner }, sure: previous.accountSure }
+          : undefined,
+      }, report);
+      const id = await addDraftFile(ctx, draft.id, result, uploaded);
+      if (previous) await deleteDraftFiles(ctx, [previous.id]);
+      return NextResponse.json({ id }, { status: 201 });
     });
-    const id = await addDraftFile(ctx, draft.id, result, uploaded);
-    if (previous) await deleteDraftFiles(ctx, [previous.id]);
-    return NextResponse.json({ id }, { status: 201 });
   });
 }

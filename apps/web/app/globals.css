@@ -3551,6 +3551,88 @@ body.detail-panel-active .app-shell {
 }
 
 
+.catch-up-progress {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.catch-up-progress-text {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.catch-up-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.catch-up-fill {
+  height: 100%;
+  min-width: 8px;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent) 0%, var(--accent-soft) 50%, var(--accent) 100%);
+  background-size: 200px 100%;
+  transition: width 0.4s ease;
+  animation: catch-up-moving 1.2s linear infinite;
+}
+
+@keyframes catch-up-moving {
+  to {
+    background-position: 200px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catch-up-fill {
+    animation-duration: 4s;
+    transition: none;
+  }
+}
+
+.catch-up-look {
+  margin: 14px 0;
+  padding: 12px 12px 2px;
+  border: 1px solid rgba(242, 164, 59, 0.5);
+  border-radius: var(--radius-md);
+}
+
+.catch-up-look h3 {
+  margin: 0 0 10px;
+}
+
+.catch-up-notes {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  color: var(--accent-soft);
+  font-size: 13px;
+}
+
+.catch-up-shops {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.catch-up-shops li {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.catch-up-shops .mapping-select {
+  width: 100%;
+  min-width: 0;
+}
+
 .catch-up-group {
   border-top: 1px solid var(--border);
   padding: 10px 0;

@@ -5,14 +5,16 @@ import { apiFetch } from "../../../lib/api-fetch";
 import type { Review } from "../../../lib/imports/review";
 import type { BalanceChange } from "../../../lib/imports/balances";
 import type { Missing } from "../../../lib/imports/missing";
+import { PROGRESS_TYPE, readProgress, type ImportProgress, type Report } from "../../../lib/imports/progress";
 import { isImageFile, shrinkImage } from "../../../lib/imports/shrink-image";
 import type { ColumnMapping } from "../../../lib/imports/types";
 import CatchUpFile, { type FileChange } from "./CatchUpFile";
+import CatchUpProgress from "./CatchUpProgress";
 import CatchUpMissing from "./CatchUpMissing";
 import CatchUpScreenshot from "./CatchUpScreenshot";
 
 type ReviewData = Review & { accounts: string[]; categories: string[] };
-type Upload = { key: number; file: File; status: "waiting" | "reading" | "error"; error?: string };
+type Upload = { key: number; file: File; status: "waiting" | "reading" | "error"; error?: string; progress?: ImportProgress };
 type Saved = { draftId: string; what: string; hasTransactions: boolean; undone: boolean };
 
 const PARALLEL_UPLOADS = 3;
@@ -23,6 +25,30 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw new Error(payload?.error ?? "Something went wrong. Try again.");
   return payload as T;
+}
+
+/** The server gives up at 60 seconds, so silence past this means the connection is gone. */
+const PROGRESS_TIMEOUT_MS = 90_000;
+
+/** As request, for slow work: calls `report` as it goes. */
+async function requestWithProgress<T>(url: string, init: RequestInit, report: Report): Promise<T> {
+  try {
+    const response = await apiFetch(url, {
+      cache: "no-store", ...init, signal: AbortSignal.timeout(PROGRESS_TIMEOUT_MS),
+      headers: { ...init.headers, Accept: PROGRESS_TYPE },
+    });
+    const streamed = response.headers.get("content-type")?.includes(PROGRESS_TYPE);
+    const { status, body } = streamed
+      ? await readProgress(response, report)
+      : { status: response.status, body: await response.json().catch(() => null) };
+    if (status >= 400) throw new Error((body as { error?: string } | null)?.error ?? "Something went wrong. Try again.");
+    return body as T;
+  } catch (error) {
+    // The browser's own wording for these means nothing to a person.
+    if (error instanceof TypeError) throw new Error("The connection dropped. Try again, nothing will be added twice.");
+    if (error instanceof DOMException) throw new Error("This took too long. Try again, nothing will be added twice.");
+    throw error;
+  }
 }
 
 const messageOf = (error: unknown) =>
@@ -44,6 +70,7 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
   const [error, setError] = useState("");
   const [missing, setMissing] = useState<Missing | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
+  const [saving, setSaving] = useState<ImportProgress>({ step: "saving" });
   const [isDragActive, setIsDragActive] = useState(false);
   const draftId = useRef<string | null>(null);
   const starting = useRef<Promise<string> | null>(null);
@@ -86,14 +113,14 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
     return starting.current;
   };
 
-  const sendFile = async (original: File, fields: Record<string, string> = {}) => {
+  const sendFile = async (original: File, fields: Record<string, string> = {}, report: Report = () => {}) => {
     const file = isImageFile(original) ? await shrinkImage(original) : original;
     const id = await ensureDraft();
     const form = new FormData();
     form.append("file", file);
     form.append("today", localToday());
     for (const [key, value] of Object.entries(fields)) form.append(key, value);
-    const created = await request<{ id: string }>(`/api/import-drafts/${id}/files`, { method: "POST", body: form });
+    const created = await requestWithProgress<{ id: string }>(`/api/import-drafts/${id}/files`, { method: "POST", body: form }, report);
     if (isImageFile(file)) setPreviews((all) => ({ ...all, [created.id]: URL.createObjectURL(file) }));
     else originals.current.set(created.id, file);
   };
@@ -105,9 +132,10 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
     const work = async () => {
       for (let item = queue.shift(); item; item = queue.shift()) {
         const { key, file } = item;
-        patch(key, { status: "reading", error: undefined });
+        patch(key, { status: "reading", error: undefined, progress: { step: "sending" } });
         try {
-          await sendFile(file);
+          await sendFile(file, {}, (progress) => patch(key, { progress }));
+          patch(key, { progress: { step: "checking" } });
           await load();
           setUploads((all) => all.filter((other) => other.key !== key));
         } catch (reason) {
@@ -178,12 +206,12 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
   };
 
   /** Long jobs answer `done: false` before the server's time limit; keep going. */
-  const runUntilDone = async (url: string, body: unknown) => {
+  const runUntilDone = async (url: string, body: unknown, report: Report = () => {}) => {
     let done = false;
     while (!done) {
-      ({ done } = await request<{ done: boolean }>(url, {
+      ({ done } = await requestWithProgress<{ done: boolean }>(url, {
         method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body),
-      }));
+      }, report));
     }
   };
 
@@ -191,9 +219,10 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
     const id = draftId.current;
     if (!data || !id) return;
     setBusy("saving");
+    setSaving({ step: "saving", total: data.saveCount });
     setError("");
     try {
-      await runUntilDone(`/api/import-drafts/${id}/commit`, { approval: data.approval });
+      await runUntilDone(`/api/import-drafts/${id}/commit`, { approval: data.approval }, setSaving);
       reset();
       setSaved({ draftId: id, what: describe(data), hasTransactions: data.saveCount > 0, undone: false });
       loadMissing();
@@ -282,7 +311,9 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
                   </button>
                 </>
               ) : (
-                <span className="row-sub">{item.status === "reading" ? "Reading..." : "Waiting..."}</span>
+                item.status === "reading"
+                  ? <CatchUpProgress progress={item.progress} />
+                  : <span className="row-sub">Waiting for the other files</span>
               )}
             </li>
           ))}
@@ -336,8 +367,11 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
               Discard
             </button>
           ) : null}
+          {busy === "saving" ? <CatchUpProgress progress={saving} /> : null}
           <span className="row-sub" role="status">
-            {reading ? "Still reading files."
+            {busy === "saving" ? "Keep this page open until it finishes."
+              : busy === "updating" ? "Updating..."
+              : reading ? "Still reading files."
               : questionCount > 0 ? `${plural(questionCount, "file")} ${questionCount === 1 ? "needs" : "need"} an answer first.`
               : isResuming ? "This import was interrupted. Nothing will be saved twice."
               : ""}
@@ -362,6 +396,7 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
               </button>
             </>
           ) : null}
+          {busy === "undoing" ? <CatchUpProgress label="Undoing" /> : null}
         </div>
       ) : null}
 
