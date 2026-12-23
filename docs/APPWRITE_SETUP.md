@@ -61,7 +61,7 @@ The database has 14 collections. All data collections include a `workspace_id` f
 - **import_drafts** — workspace_id, created_by, status
 - **import_draft_files** — workspace_id, draft_id, file_name, file_type, account, owner, details, rows (deleted once saved)
 - **import_memory** — workspace_id, value (remembered column layouts and accounts)
-- **mcp_connections** — workspace_id, user_id, app, last_used_at (one per connected Claude app)
+- **mcp_connections** — workspace_id, user_id, app, last_used_at (one per connected AI app)
 - **mcp_tokens** — user_id, connection_id, kind, expires_at, used_at, details (document IDs are token hashes)
 
 ## Scripted Setup
@@ -78,7 +78,7 @@ node scripts/appwrite-schema-cash-logs.mjs
 # Create the catch-up import collections and add imports.draft_id (safe to rerun)
 node scripts/appwrite-schema-import-drafts.mjs
 
-# Create the Claude connector collections (safe to rerun)
+# Create the connector collections (safe to rerun)
 node scripts/appwrite-schema-connector.mjs
 
 # Create database indexes (18 total, including unique constraints)

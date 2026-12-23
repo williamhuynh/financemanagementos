@@ -6,7 +6,7 @@ import { apiFetch } from "../../../lib/api-fetch";
 import { formatDate } from "../../../lib/format-date";
 import type { Connection } from "../../../lib/mcp/oauth";
 
-/** Shows how to connect Claude, and what is connected now. */
+/** Shows how to connect an AI app, and what is connected now. */
 export default function ConnectedApps({ connectorUrl }: { connectorUrl: string }) {
   const [connections, setConnections] = useState<Connection[]>([]);
   const [error, setError] = useState("");
@@ -42,11 +42,11 @@ export default function ConnectedApps({ connectorUrl }: { connectorUrl: string }
   };
 
   return (
-    <Card title="Claude">
+    <Card title="Connected apps">
       <div className="list-row">
         <div>
-          <div className="row-title">Connect Claude</div>
-          <div className="row-sub">In Claude, add a custom connector with this address:</div>
+          <div className="row-title">Connect an AI app</div>
+          <div className="row-sub">In Claude, Muse or another app that supports MCP, add a custom connector with this address:</div>
           <div className="row-sub connect-url">{connectorUrl}</div>
         </div>
         <button className="ghost-btn" type="button" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
@@ -64,6 +64,7 @@ export default function ConnectedApps({ connectorUrl }: { connectorUrl: string }
           </button>
         </div>
       ))}
+      {connections.length ? <div className="row-sub">Disconnecting an app ends its access straight away.</div> : null}
       {error ? <div className="row-sub" role="alert">{error}</div> : null}
     </Card>
   );

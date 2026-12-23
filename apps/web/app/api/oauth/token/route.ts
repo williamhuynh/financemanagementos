@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createDatabasesClient, getServerConfig } from "../../../../lib/api-auth";
-import { CLIENT_ID, exchangeCode, isOwnResource, originOf, refreshTokens } from "../../../../lib/mcp/oauth";
+import { isKnownClient } from "../../../../lib/mcp/clients";
+import { exchangeCode, isOwnResource, originOf, refreshTokens } from "../../../../lib/mcp/oauth";
 import { DATA_RATE_LIMITS, rateLimit } from "../../../../lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,8 @@ export async function POST(request: Request) {
   try {
     const form = new URLSearchParams(await request.text());
     const field = (name: string) => form.get(name) ?? "";
-    if (field("client_id") !== CLIENT_ID) return reply({ error: "invalid_client" }, 401);
+    const clientId = field("client_id");
+    if (!isKnownClient(clientId)) return reply({ error: "invalid_client" }, 401);
     if (form.has("resource") && !isOwnResource(field("resource"), originOf(request.headers))) {
       return reply({ error: "invalid_target" }, 400);
     }
@@ -26,8 +28,8 @@ export async function POST(request: Request) {
     const grant = field("grant_type");
     if (grant !== "authorization_code" && grant !== "refresh_token") return reply({ error: "unsupported_grant_type" }, 400);
     const tokens = grant === "refresh_token"
-      ? await refreshTokens(store, field("refresh_token"))
-      : await exchangeCode(store, field("code"), field("redirect_uri"), field("code_verifier"));
+      ? await refreshTokens(store, clientId, field("refresh_token"))
+      : await exchangeCode(store, clientId, field("code"), field("redirect_uri"), field("code_verifier"));
     return tokens ? reply(tokens) : reply({ error: "invalid_grant" }, 400);
   } catch (error) {
     console.error("Connector token error:", error);

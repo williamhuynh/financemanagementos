@@ -8,7 +8,7 @@ import { DATA_RATE_LIMITS, rateLimit } from "../../../lib/rate-limit";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** The Claude connector. Each request stands alone and carries its own access token. */
+/** The connector for AI apps. Each request stands alone and carries its own access token. */
 async function handle(request: Request) {
   const blocked = await rateLimit(request, DATA_RATE_LIMITS.mcp);
   if (blocked) return blocked;

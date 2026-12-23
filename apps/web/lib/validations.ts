@@ -173,10 +173,10 @@ export const ImportDraftUpdateSchema = z.object({
 
 export const ImportDraftCommitSchema = z.object({ approval: z.string().max(64) });
 
-// ─── Claude connector ────────────────────────────────────────
+// ─── Connected apps ─────────────────────────────────────────
 
-/** `query` is the sign-in page's own query string, as Claude sent it. */
-export const ConnectorApprovalSchema = z.object({ query: z.string().max(4000), workspaceId: z.string().max(64) });
+/** `query` is the sign-in page's own query string, as the app sent it. */
+export const ConnectorApprovalSchema = z.object({ query: z.string().max(8000), workspaceId: z.string().max(64) });
 
 // ─── Import Presets ──────────────────────────────────────────
 

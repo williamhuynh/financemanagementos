@@ -3,17 +3,17 @@ import { ID, Query, type Databases } from "node-appwrite";
 import { COLLECTIONS } from "../collection-names";
 import { isAppwriteError, listAll, type Document } from "../imports/store";
 import type { ApiConfig } from "../workspace-types";
+import { appFor, CLAUDE_ID, clientKey } from "./clients";
 
 /**
- * Sign-in for the Claude connector: OAuth 2.1 with PKCE.
+ * Sign-in for connected AI apps: OAuth 2.1 with PKCE.
  *
- * Only Claude's own callback addresses are accepted, so there is one public
- * client and nothing to store when an app registers. Tokens are random, and
- * the database holds only their hashes. Deleting a connection ends access.
+ * Any app may ask (see `clients.ts`), and the user decides. Tokens are random,
+ * belong to the app they were issued to, and the database holds only their
+ * hashes. Deleting a connection ends access.
  */
 
 export const MCP_PATH = "/api/mcp";
-export const CLIENT_ID = "claude";
 export const SCOPE = "tandemly";
 
 const MINUTE = 60 * 1000;
@@ -59,32 +59,23 @@ export const serverMetadata = (origin: string) => ({
   authorization_response_iss_parameter_supported: true,
 });
 
-/** The app behind a callback address, or null when it is not one of Claude's. */
-export function appFor(redirectUri: string): "Claude" | "Claude Code" | null {
-  if (redirectUri === "https://claude.ai/api/mcp/auth_callback" || redirectUri === "https://claude.com/api/mcp/auth_callback") {
-    return "Claude";
-  }
-  // Claude Code listens on the user's own computer, on a different port each time.
-  return /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?\/callback$/.test(redirectUri) ? "Claude Code" : null;
-}
-
 /* ── Asking for access ──────────────────────────────────── */
 
-export type AccessRequest = { redirectUri: string; challenge: string; state: string; app: "Claude" | "Claude Code" };
+export type AccessRequest = { clientId: string; redirectUri: string; challenge: string; state: string; app: string };
 
-/** Check the parameters Claude sends to the sign-in page. Null when anything is wrong. */
+/** Check the parameters an app sends to the sign-in page. Null when anything is wrong. */
 export function readAccessRequest(params: URLSearchParams, origin: string): AccessRequest | null {
+  const clientId = params.get("client_id") ?? "";
   const redirectUri = params.get("redirect_uri") ?? "";
   const challenge = params.get("code_challenge") ?? "";
   const resource = params.get("resource");
-  const app = appFor(redirectUri);
+  const app = appFor(clientId, redirectUri);
   const valid = app
-    && params.get("client_id") === CLIENT_ID
     && params.get("response_type") === "code"
     && params.get("code_challenge_method") === "S256"
     && /^[A-Za-z0-9_-]{43}$/.test(challenge)
     && (resource === null || isOwnResource(resource, origin));
-  return valid ? { redirectUri, challenge, state: params.get("state") ?? "", app } : null;
+  return valid ? { clientId, redirectUri, challenge, state: params.get("state") ?? "", app } : null;
 }
 
 export const isOwnResource = (resource: string, origin: string) =>
@@ -142,44 +133,49 @@ async function addToken(
   return token;
 }
 
-/** Record the user's approval as a code that Claude can swap for tokens once. */
-export async function createCode(store: Store, { userId, workspaceId }: Owner, { redirectUri, challenge, app }: AccessRequest) {
+/** Record the user's approval as a code that the app can swap for tokens once. */
+export async function createCode(store: Store, { userId, workspaceId }: Owner, { clientId, redirectUri, challenge, app }: AccessRequest) {
   await removeTokens(store, [Query.equal("user_id", userId), Query.lessThanEqual("expires_at", after(0))]);
   return addToken(store, "code", CODE_LIFE, userId, {
-    details: JSON.stringify({ workspaceId, redirectUri, challenge, app }),
+    details: JSON.stringify({ workspaceId, redirectUri, challenge, app, client: clientKey(clientId) }),
   });
 }
 
 export type Tokens = { access_token: string; refresh_token: string; token_type: "Bearer"; expires_in: number; scope: string };
 
-async function issueTokens(store: Store, userId: string, connectionId: string): Promise<Tokens> {
+async function issueTokens(store: Store, userId: string, connectionId: string, client: string): Promise<Tokens> {
   const data = { connection_id: connectionId };
   const [access_token, refresh_token] = await Promise.all([
     addToken(store, "access", ACCESS_LIFE, userId, data),
-    addToken(store, "refresh", REFRESH_LIFE, userId, data),
+    addToken(store, "refresh", REFRESH_LIFE, userId, { ...data, details: client }),
   ]);
   return { access_token, refresh_token, token_type: "Bearer", expires_in: ACCESS_LIFE / 1000, scope: SCOPE };
 }
 
 /** Swap a code for tokens. Null when the code is unknown, used, expired or not this caller's. */
-export async function exchangeCode(store: Store, code: string, redirectUri: string, verifier: string): Promise<Tokens | null> {
+export async function exchangeCode(
+  store: Store, clientId: string, code: string, redirectUri: string, verifier: string
+): Promise<Tokens | null> {
   const doc = await find(store, COLLECTIONS.MCP_TOKENS, tokenId(code));
   if (doc?.kind !== "code") return null;
   if (!(await remove(store, COLLECTIONS.MCP_TOKENS, doc.$id)) || isExpired(doc)) return null;
-  const saved = JSON.parse(String(doc.details)) as { workspaceId: string; redirectUri: string; challenge: string; app: string };
+  const saved = JSON.parse(String(doc.details)) as { workspaceId: string; redirectUri: string; challenge: string; app: string; client?: string };
+  if ((saved.client ?? CLAUDE_ID) !== clientKey(clientId)) return null;
   if (saved.redirectUri !== redirectUri || sha256(verifier).digest("base64url") !== saved.challenge) return null;
 
   const userId = String(doc.user_id);
   const connection = await store.databases.createDocument(store.config.databaseId, COLLECTIONS.MCP_CONNECTIONS, ID.unique(), {
     workspace_id: saved.workspaceId, user_id: userId, app: saved.app, last_used_at: after(0),
   });
-  return issueTokens(store, userId, connection.$id);
+  return issueTokens(store, userId, connection.$id, clientKey(clientId));
 }
 
 /** Swap a refresh token for new tokens. A token used twice may be stolen, so that ends the connection. */
-export async function refreshTokens(store: Store, token: string): Promise<Tokens | null> {
+export async function refreshTokens(store: Store, clientId: string, token: string): Promise<Tokens | null> {
   const doc = await find(store, COLLECTIONS.MCP_TOKENS, tokenId(token));
   if (doc?.kind !== "refresh" || isExpired(doc)) return null;
+  // Tokens from before other apps could connect name no app. They are Claude's.
+  if ((doc.details || CLAUDE_ID) !== clientKey(clientId)) return null;
   const connectionId = String(doc.connection_id);
   const userId = String(doc.user_id);
   if (doc.used_at && Date.now() - Date.parse(String(doc.used_at)) > REUSE_GRACE) {
@@ -196,7 +192,7 @@ export async function refreshTokens(store: Store, token: string): Promise<Tokens
   }
   await databases.updateDocument(config.databaseId, COLLECTIONS.MCP_CONNECTIONS, connectionId, { last_used_at: after(0) });
   await removeTokens(store, [Query.equal("user_id", userId), Query.lessThanEqual("expires_at", after(0))]);
-  return issueTokens(store, userId, connectionId);
+  return issueTokens(store, userId, connectionId, clientKey(clientId));
 }
 
 /** Who an access token belongs to. Null when it is unknown, expired or disconnected. */

@@ -181,17 +181,18 @@ export async function POST(request: Request) {
   `/api/auth/forgot-password`, `/api/auth/reset-password`, `/api/auth/verify-email`,
   `/api/auth/session`, `/api/invitations/verify`, `/api/health`.
 
-### Claude connector (`lib/mcp/`, `/api/mcp`)
-- **Sign-in** (`lib/mcp/oauth.ts`): our own OAuth server with PKCE. Only Claude's callback addresses
-  are accepted (`appFor`), so there is one fixed public client. The database stores hashes of tokens,
-  never the tokens. Deleting an `mcp_connections` document ends access.
+### Connector for AI apps (`lib/mcp/`, `/api/mcp`)
+- **Sign-in** (`lib/mcp/oauth.ts`): our own OAuth server with PKCE. Any app may register
+  (`lib/mcp/clients.ts`): its client ID is its name and callback addresses, signed with `SESSION_SECRET`,
+  so nothing is stored. An app's name is its own claim, so the approval page always shows where the user
+  returns to. Tokens are tied to the app, and only their hashes are stored. Deleting an `mcp_connections` document ends access.
 - `/api/mcp`, `/api/oauth/token`, `/api/oauth/register` and `/.well-known/oauth-*` skip the session
   check in `middleware.ts`. Everything else, including `/api/oauth/approve`, still needs it.
 - `authenticate()` rechecks the user, membership and role on every call. Tools (`lib/mcp/server.ts`)
   a role does not allow are not registered.
 - Tools reuse the import engine. They propose into a draft, and only `save_import` writes, using the
   `approval` value from the review the user agreed to. Do not add a tool that accepts bulk transactions.
-- Give each tool a title and correct `readOnlyHint` / `destructiveHint`: Claude uses them to decide when to ask.
+- Give each tool a title and correct `readOnlyHint` / `destructiveHint`: apps use them to decide when to ask.
 - Setup: `node scripts/appwrite-schema-connector.mjs` creates the two collections.
 
 ### Rate limiting

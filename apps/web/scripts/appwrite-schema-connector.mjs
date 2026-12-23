@@ -13,7 +13,7 @@ if (!endpoint || !projectId || !databaseId || !apiKey) {
 
 const tables = new TablesDB(new Client().setEndpoint(endpoint).setProject(projectId).setKey(apiKey));
 
-/** Collections for the Claude connector. Safe to run more than once. */
+/** Collections for connected AI apps. Safe to run more than once. */
 const collections = [
   {
     id: "mcp_connections",
@@ -77,7 +77,7 @@ async function run() {
         tables.createIndex(databaseId, id, index.key, IndexType.Key, index.attributes));
     }
   }
-  console.log("\nClaude connector collections are ready.");
+  console.log("\nConnector collections are ready.");
 }
 
 run().catch((error) => {

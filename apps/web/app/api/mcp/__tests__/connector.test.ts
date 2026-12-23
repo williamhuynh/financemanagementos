@@ -94,17 +94,101 @@ async function call(accessToken: string, name: string, args: object = {}) {
   return isError ? { error: content[0].text as string } : JSON.parse(content[0].text);
 }
 
+const introduce = (redirect_uris: string[], client_name?: string) =>
+  register(new Request(ORIGIN, { method: "POST", body: JSON.stringify({ redirect_uris, client_name }) }));
+
+describe("connecting any app", () => {
+  const MUSE = "https://agent.example/mcp/callback";
+  const newApp = async (uris = [MUSE], name = "Muse") => (await (await introduce(uris, name)).json()).client_id as string;
+
+  it("connects, renews, is listed by name, and can be disconnected", async () => {
+    const client_id = await newApp();
+    const code = await getCode(accessQuery({ client_id, redirect_uri: MUSE }));
+    const response = await swap(code, { client_id, redirect_uri: MUSE });
+    expect(response.status).toBe(200);
+    const first = await response.json();
+    const renewed = await askToken({ grant_type: "refresh_token", refresh_token: first.refresh_token, client_id });
+    const { access_token, refresh_token } = await renewed.json();
+    expect((await rpc(access_token, "tools/list")).status).toBe(200);
+
+    const claude = await connect();
+    const { connections: list } = await (await connections(new Request(ORIGIN))).json();
+    const muse = list.find(({ app }: { app: string }) => app === "Muse");
+    await disconnect(new Request(`${ORIGIN}/?id=${muse.id}`, { method: "DELETE" }));
+    expect((await rpc(access_token, "tools/list")).status).toBe(401);
+    expect((await askToken({ grant_type: "refresh_token", refresh_token, client_id })).status).toBe(400);
+    expect((await rpc(claude.access_token, "tools/list")).status).toBe(200);
+  });
+
+  it("gives an app no access to another app's code or tokens", async () => {
+    const client_id = await newApp();
+    const other = await newApp(["https://other.example/cb"], "Other");
+    const query = accessQuery({ client_id, redirect_uri: MUSE });
+    expect((await swap(await getCode(query), { client_id: other, redirect_uri: MUSE })).status).toBe(400);
+    expect((await swap(await getCode(query), { redirect_uri: MUSE })).status).toBe(400);
+    const { refresh_token } = await (await swap(await getCode(query), { client_id, redirect_uri: MUSE })).json();
+    expect((await askToken({ grant_type: "refresh_token", refresh_token, client_id: other })).status).toBe(400);
+    expect((await refresh(refresh_token)).status).toBe(400);
+    expect((await askToken({ grant_type: "refresh_token", refresh_token, client_id })).status).toBe(200);
+  });
+
+  it("only sends a code to an address the app registered", async () => {
+    const client_id = await newApp();
+    for (const redirect_uri of [CALLBACK, "https://evil.example/", `${MUSE}/more`, `${MUSE}?x=1`]) {
+      expect((await allow(accessQuery({ client_id, redirect_uri }))).status, redirect_uri).toBe(400);
+    }
+    const local = await newApp(["http://127.0.0.1/cb"]);
+    expect((await allow(accessQuery({ client_id: local, redirect_uri: "http://127.0.0.1:5123/cb" }))).status).toBe(200);
+    expect((await allow(accessQuery({ client_id: local, redirect_uri: "http://127.0.0.1:5123/other" }))).status).toBe(400);
+  });
+
+  it("refuses a changed or made-up client ID", async () => {
+    const [, signature] = (await newApp()).split(".");
+    const forged = Buffer.from(JSON.stringify(["Muse", ["https://evil.example/"]])).toString("base64url");
+    for (const client_id of [`${forged}.${signature}`, forged, `${forged}.`, "", "x.y"]) {
+      expect((await allow(accessQuery({ client_id, redirect_uri: "https://evil.example/" }))).status).toBe(400);
+      expect((await askToken({ grant_type: "refresh_token", refresh_token: "x", client_id })).status).toBe(401);
+    }
+  });
+
+  it("still renews a Claude connection made before other apps were allowed", async () => {
+    const { refresh_token } = await connect();
+    for (const doc of db.all("mcp_tokens")) await db.updateDocument("db", "mcp_tokens", doc.$id, { details: null });
+    expect((await refresh(refresh_token)).status).toBe(200);
+  });
+
+  it("accepts an app's own scheme, and nothing a browser could run", async () => {
+    for (const uri of ["cursor://anysphere.cursor-mcp/oauth/callback", "http://[::1]:80/cb", "https://a.example/cb?x=1"]) {
+      expect((await introduce([uri])).status, uri).toBe(201);
+    }
+    for (const uri of [
+      "javascript://x/%0aalert(1)", "JavaScript://x/%0aalert(1)", "javascript:alert(1)", "data://text/html,x", "file:///etc/passwd",
+      "http://agent.example/cb", "http://localhost:80@evil.example/callback", "http://localhost.evil.example/callback",
+      "https://good.example@evil.example/", "https://a.example/#x", " https://a.example/", "https://a.example/\n", "nonsense", "",
+    ]) expect((await introduce([MUSE, uri])).status, uri).toBe(400);
+    expect((await introduce([])).status).toBe(400);
+  });
+
+  it("cleans up the name an app gives itself", async () => {
+    const name = async (given?: string) => (await (await introduce([MUSE], given)).json()).client_name;
+    expect(await name("Mu\u202ese\n\n  AI")).toBe("Mu se AI");
+    expect(await name("x".repeat(200))).toHaveLength(40);
+    expect(await name("\u200b")).toBe("An app");
+    expect(await name()).toBe("An app");
+  });
+});
+
 describe("connecting Claude", () => {
-  it("only lets Claude's own addresses register", async () => {
-    const ask = (uri: string) => register(new Request(ORIGIN, { method: "POST", body: JSON.stringify({ redirect_uris: [uri] }) }));
+  it("keeps its fixed ID, only for its own addresses", async () => {
+    expect((await (await introduce([CALLBACK])).json()).client_id).toBe("claude");
     for (const uri of [CALLBACK, "http://localhost:3118/callback", "http://127.0.0.1:9/callback"]) {
-      expect((await ask(uri)).status).toBe(201);
+      expect((await allow(accessQuery({ redirect_uri: uri }))).status).toBe(200);
     }
     for (const uri of [
       "https://evil.example/api/mcp/auth_callback", "https://claude.ai.evil.example/api/mcp/auth_callback",
       "https://claude.ai/api/mcp/auth_callback?next=https://evil.example", "http://localhost:80@evil.example/callback",
       "http://localhost.evil.example/callback", "https://claude.ai/other", "javascript:alert(1)",
-    ]) expect((await ask(uri)).status, uri).toBe(400);
+    ]) expect((await allow(accessQuery({ redirect_uri: uri }))).status, uri).toBe(400);
   });
 
   it("refuses an access request that is not complete and exact", async () => {
