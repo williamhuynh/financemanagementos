@@ -101,3 +101,17 @@ describe("layoutFingerprint", () => {
     expect(print(TITLED_POSITIVE_DEBITS)).not.toBe(print(NEGATIVE_DEBITS));
   });
 });
+
+describe("checkRunningBalance", () => {
+  const rows = (balances: number[]) => balances.map((balanceCents, index) => ({
+    index, date: "2026-03-01", description: "Shop", amountCents: -100, balanceCents, category: "", categoryConfident: false,
+  }));
+
+  it("ignores a balance column that never changes", () => {
+    expect(checkRunningBalance(rows([0, 0, 0, 0]))).toBe("unavailable");
+  });
+
+  it("reports balances that do not follow from the amounts", () => {
+    expect(checkRunningBalance(rows([1000, 950, 700, 20]))).toBe("mismatch");
+  });
+});
