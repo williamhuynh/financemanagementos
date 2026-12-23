@@ -55,7 +55,7 @@ export default function CatchUpFile(props: Props) {
 
   const summary = [
     `${fresh.length} new`,
-    duplicates.length ? `${duplicates.length} already saved` : "",
+    duplicates.length ? `${duplicates.length} duplicate${duplicates.length === 1 ? "" : "s"}` : "",
     possible.length ? `${possible.length} to check` : "",
     invalid.length ? `${invalid.length} unreadable` : "",
   ].filter(Boolean).join(", ");
@@ -123,7 +123,7 @@ export default function CatchUpFile(props: Props) {
       ) : null}
       {fresh.length > 0 ? <RowGroup {...props} title="Show new transactions" rows={fresh} /> : null}
       {duplicates.length > 0 ? (
-        <RowGroup {...props} title="Show transactions already saved" note="Tick a row to save it anyway." rows={duplicates} />
+        <RowGroup {...props} title="Show duplicates" note="Already saved, or in another file here. Tick a row to save it anyway." rows={duplicates} />
       ) : null}
 
       <div className="catch-up-actions">

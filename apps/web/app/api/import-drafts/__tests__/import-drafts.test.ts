@@ -350,10 +350,33 @@ describe("catch-up import", () => {
     expect((await look(id)).files).toHaveLength(1);
   });
 
+  it("adds a file once when a phone sends it again, and keeps the user's answers", async () => {
+    const id = await newDraft();
+    const replies = await Promise.all([drop(id, "a.csv", JULY), drop(id, "a.csv", JULY)]);
+    const ids = await Promise.all(replies.map(async (reply) => (await reply.json()).id));
+    expect(ids[0]).toBe(ids[1]);
+    await answer(id, { fileId: ids[0], account: "Spend" });
+    expect(await (await drop(id, "a (1).csv", JULY)).json()).toEqual({ id: ids[0] });
+    const { files, saveCount } = await look(id);
+    expect(files.map((file) => file.account)).toEqual(["Spend"]);
+    expect(saveCount).toBe(4);
+  });
+
+  it("lets a removed file be added again, and keeps imports apart", async () => {
+    const first = await newDraft();
+    const { id: fileId } = await (await drop(first, "a.csv", JULY)).json();
+    await remove(new Request(`${URL_BASE}?file=${fileId}`, { method: "DELETE" }), params(first));
+    expect((await drop(first, "a.csv", JULY)).status).toBe(201);
+    expect((await look(first)).files).toHaveLength(1);
+    signIn("ws2");
+    const other = await newDraft();
+    expect((await (await drop(other, "a.csv", JULY)).json()).id).not.toBe(fileId);
+  });
+
   it("recognises a file by its contents when a phone changes its name", async () => {
     const id = await newDraft();
     for (const name of ["transactions", "transactions.csv.txt", "transactions.xls"]) {
-      expect((await drop(id, name, JULY)).status, name).toBe(201);
+      expect((await drop(id, name, `${JULY}\n04 Jul 2024,${name},1,,139`)).status, name).toBe(201);
     }
     expect((await look(id)).files.map((file) => file.fileType)).toEqual(["csv", "csv", "csv"]);
   });

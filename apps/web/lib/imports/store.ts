@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ID, Query, type Databases, type Models } from "node-appwrite";
 import type { ApiContext } from "../workspace-types";
 import { COLLECTIONS } from "../collection-names";
@@ -152,19 +153,41 @@ function screenshotData({ fileName, institution, balances }: Omit<Screenshot, "i
   };
 }
 
-async function addDraftDoc(ctx: DraftContext, draftId: string, data: Record<string, unknown>) {
-  const id = ID.unique();
-  await ctx.databases.createDocument(ctx.config.databaseId, COLLECTIONS.IMPORT_DRAFT_FILES, id, {
-    workspace_id: ctx.workspaceId, draft_id: draftId, ...data,
-  });
+/**
+ * The ID for an uploaded file. The same file in the same draft always gets the
+ * same one, so an upload that is sent again cannot add a second copy. Kept to
+ * 20 characters because transaction IDs add a row number and hold 36.
+ */
+export const uploadId = (draftId: string, input: Buffer, columns = "") =>
+  createHash("sha256").update(JSON.stringify([draftId, columns])).update(input).digest("hex").slice(0, 20);
+
+export async function hasDraftFile(ctx: DraftContext, id: string) {
+  try {
+    await ctx.databases.getDocument(ctx.config.databaseId, COLLECTIONS.IMPORT_DRAFT_FILES, id);
+    return true;
+  } catch (error) {
+    if (isAppwriteError(error, 404)) return false;
+    throw error;
+  }
+}
+
+async function addDraftDoc(ctx: DraftContext, draftId: string, data: Record<string, unknown>, id: string = ID.unique()) {
+  try {
+    await ctx.databases.createDocument(ctx.config.databaseId, COLLECTIONS.IMPORT_DRAFT_FILES, id, {
+      workspace_id: ctx.workspaceId, draft_id: draftId, ...data,
+    });
+  } catch (error) {
+    // The same upload, sent twice at once, has already been added.
+    if (!isAppwriteError(error, 409)) throw error;
+  }
   return id;
 }
 
-export const addDraftFile = (ctx: DraftContext, draftId: string, file: Omit<DraftFile, "id">) =>
-  addDraftDoc(ctx, draftId, fileData({ ...file, id: "" }));
+export const addDraftFile = (ctx: DraftContext, draftId: string, file: Omit<DraftFile, "id">, id?: string) =>
+  addDraftDoc(ctx, draftId, fileData({ ...file, id: "" }), id);
 
-export const addScreenshot = (ctx: DraftContext, draftId: string, shot: Omit<Screenshot, "id">) =>
-  addDraftDoc(ctx, draftId, screenshotData(shot));
+export const addScreenshot = (ctx: DraftContext, draftId: string, shot: Omit<Screenshot, "id">, id?: string) =>
+  addDraftDoc(ctx, draftId, screenshotData(shot), id);
 
 export async function saveScreenshot(ctx: DraftContext, shot: Screenshot) {
   await ctx.databases.updateDocument(
