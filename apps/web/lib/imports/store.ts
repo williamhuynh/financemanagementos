@@ -91,6 +91,18 @@ export async function getDraft({ databases, config, workspaceId }: DraftContext,
   return documents[0] ? toDraft(documents[0] as Document) : null;
 }
 
+/** The user's most recent saved import, which is the one they may want to undo. */
+export async function findLastSaved({ databases, config, workspaceId, user }: DraftContext) {
+  const { documents } = await databases.listDocuments(config.databaseId, COLLECTIONS.IMPORT_DRAFTS, [
+    Query.equal("workspace_id", workspaceId),
+    Query.equal("created_by", user.$id),
+    Query.equal("status", ["committed"]),
+    Query.orderDesc("$createdAt"),
+    Query.limit(1),
+  ]);
+  return documents[0] ? toDraft(documents[0] as Document) : null;
+}
+
 export async function setDraftStatus({ databases, config }: DraftContext, id: string, status: DraftStatus) {
   await databases.updateDocument(config.databaseId, COLLECTIONS.IMPORT_DRAFTS, id, { status });
 }
@@ -181,7 +193,7 @@ export async function clearDraft(ctx: DraftContext, draftId: string) {
 
 /* ── Saved transactions ─────────────────────────────────── */
 
-const accountOf = (doc: Document) => String(doc.source_account || doc.account_name || "");
+export const accountOf = (doc: Document) => String(doc.source_account || doc.account_name || "");
 
 function toComparable(doc: Document) {
   const amountCents = parseCents(String(doc.amount ?? ""));
@@ -189,10 +201,8 @@ function toComparable(doc: Document) {
   return amountCents === null || !date ? null : { date, description: String(doc.description ?? ""), amountCents };
 }
 
-/** Saved transactions in a date range, grouped by account. */
-export async function loadStored(
-  ctx: DraftContext, from: string, to: string, ignoreImportIds: ReadonlySet<string> = new Set()
-): Promise<SourceRows[]> {
+/** Saved transactions in a date range, both ends included. */
+export async function listTransactions(ctx: DraftContext, from: string, to: string) {
   const docs = await listAll(ctx.databases, ctx.config.databaseId, COLLECTIONS.TRANSACTIONS, [
     Query.equal("workspace_id", ctx.workspaceId),
     // Imports before 2026 stored DD/MM/YYYY, which a text range cannot match.
@@ -201,10 +211,21 @@ export async function loadStored(
       Query.contains("date", ["/"]),
     ]),
   ]);
+  return docs.filter((doc) => {
+    const date = parseIsoDate(String(doc.date ?? ""));
+    return date && date >= from && date <= to;
+  });
+}
+
+/** Saved transactions in a date range, grouped by account. */
+export async function loadStored(
+  ctx: DraftContext, from: string, to: string, ignoreImportIds: ReadonlySet<string> = new Set()
+): Promise<SourceRows[]> {
+  const docs = await listTransactions(ctx, from, to);
   const byAccount = new Map<string, SourceRows>();
   for (const doc of docs) {
     const row = toComparable(doc);
-    if (!row || row.date < from || row.date > to || ignoreImportIds.has(String(doc.import_id))) continue;
+    if (!row || ignoreImportIds.has(String(doc.import_id))) continue;
     const account = accountOf(doc);
     const group = byAccount.get(account) ?? { account, rows: [] };
     group.rows.push(row);

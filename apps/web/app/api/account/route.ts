@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Client, Account, Databases, Query } from "node-appwrite";
 import { createSessionClient, getServerConfig, createDatabasesClient } from "../../../lib/api-auth";
 import { COLLECTIONS } from "../../../lib/collection-names";
+import { removeUserConnections } from "../../../lib/mcp/oauth";
 import { getSession } from "../../../lib/session";
 import { rateLimit, DATA_RATE_LIMITS } from "../../../lib/rate-limit";
 
@@ -98,6 +99,8 @@ export async function DELETE(request: Request) {
     } catch {
       // Non-critical
     }
+
+    await removeUserConnections(databases, databaseId, user.$id);
 
     // Delete the Appwrite user account using admin API key
     const adminClient = new Client()

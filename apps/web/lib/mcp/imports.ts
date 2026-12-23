@@ -1,0 +1,153 @@
+import { loadAssets, recallAsset, updateBalances, type ReviewBalance } from "../imports/balances";
+import { UNCATEGORISED } from "../imports/categorise";
+import { reviewDraft } from "../imports/review";
+import {
+  addScreenshot, createDraft, findLastSaved, findOpenDraft, loadCategories, loadDraftContents, loadRecent, saveScreenshot, type DraftContext,
+} from "../imports/store";
+import type { Balance, QuestionKind, ReviewRow } from "../imports/types";
+import { centsToAmount } from "../imports/values";
+import { ToolProblem } from "./problem";
+
+const QUESTIONS: Record<QuestionKind, string> = {
+  account: "Which account is this file for?",
+  sign: "Are positive amounts in this file money in or money out?",
+  columns: "The columns could not be read. The user must choose them on the Import page in Tandemly.",
+  asset: "Which asset does each balance belong to? Each asset can have one balance per day.",
+};
+
+const needsCheck = (row: ReviewRow) =>
+  row.state === "possible_duplicate" || row.state === "invalid" || (row.include && row.category === UNCATEGORISED);
+
+const showRow = (row: ReviewRow) => ({
+  index: row.index,
+  date: row.date,
+  description: row.description,
+  amount: centsToAmount(row.amountCents),
+  category: row.category,
+  status: row.state,
+  will_be_saved: row.include,
+  ...(row.invalid ? { problem: row.invalid } : {}),
+});
+
+const showBalance = (balance: ReviewBalance, assets: Map<string, { name: string; currency: string }>) => ({
+  index: balance.index,
+  label: balance.label,
+  amount: centsToAmount(balance.valueCents),
+  currency: balance.currency || assets.get(balance.assetId)?.currency || "unknown",
+  date: balance.date,
+  asset_id: balance.assetId || null,
+  asset: assets.get(balance.assetId)?.name ?? null,
+  previous: balance.previous && {
+    amount: centsToAmount(balance.previous.valueCents), currency: balance.previous.currency, date: balance.previous.date,
+  },
+  will_be_saved: balance.include,
+  ...(balance.alreadySaved ? { note: "Already saved" } : {}),
+  ...(balance.clash ? { problem: "Another balance here is for the same asset and day" } : {}),
+  ...(balance.bigChange ? { check: "More than 25% different from the last value" } : {}),
+  ...(balance.older ? { note: "Older than the asset's latest value, so it only fills in history" } : {}),
+});
+
+export type RowPage = { fileId: string; show: "needs_check" | "all"; offset: number };
+const ROWS_PER_PAGE = 100;
+
+/** The unfinished import as Claude sees it: a summary, plus one page of a file's rows on request. */
+export async function describeImport(ctx: DraftContext, page?: RowPage) {
+  const draft = await findOpenDraft(ctx);
+  if (!draft) {
+    const last = await findLastSaved(ctx);
+    return { import: null, last_saved_import_id: last?.id ?? null };
+  }
+  const [{ review }, categories, { accounts }] = await Promise.all([
+    reviewDraft(ctx, draft), loadCategories(ctx), loadRecent(ctx),
+  ]);
+  const assets = new Map(review.assets.map((asset) => [asset.id, asset]));
+  const chosen = page && review.files.find((file) => file.id === page.fileId);
+  if (page && !chosen) throw new ToolProblem("That file is not in this import.");
+  const rows = chosen ? chosen.rows.filter((row) => page.show === "all" || needsCheck(row)) : [];
+
+  return {
+    import: {
+      id: draft.id,
+      status: draft.status === "committing" ? "partly saved: call save_import again to finish" : "waiting for approval",
+      transactions_to_save: review.saveCount,
+      balances_to_save: review.balanceCount,
+      approval: review.approval,
+    },
+    files: review.files.map((file) => {
+      const saving = file.rows.filter((row) => row.include);
+      const dates = saving.map((row) => row.date).sort();
+      const sum = (keep: (cents: number) => boolean) =>
+        centsToAmount(saving.reduce((total, row) => total + (keep(row.amountCents) ? row.amountCents : 0), 0));
+      const count = (state: ReviewRow["state"]) => file.rows.filter((row) => row.state === state).length;
+      return {
+        file_id: file.id,
+        name: file.fileName,
+        account: file.account || null,
+        account_is_a_guess: Boolean(file.account) && !file.accountSure,
+        owner: file.owner,
+        questions: file.questions.map((question) => QUESTIONS[question]),
+        warnings: file.warnings,
+        statement_balance_check: file.balanceCheck,
+        to_save: {
+          transactions: saving.length, from: dates[0] ?? null, to: dates[dates.length - 1] ?? null,
+          money_in: sum((cents) => cents > 0), money_out: sum((cents) => cents < 0),
+        },
+        already_saved: count("duplicate"),
+        possible_duplicates: count("possible_duplicate"),
+        unreadable: count("invalid"),
+        uncategorised: saving.filter((row) => row.category === UNCATEGORISED).length,
+      };
+    }),
+    balances: review.screenshots.map((shot) => ({
+      file_id: shot.id,
+      source: shot.institution || shot.fileName,
+      questions: shot.questions.map((question) => QUESTIONS[question]),
+      balances: shot.balances.map((balance) => showBalance(balance, assets)),
+    })),
+    ...(chosen ? {
+      rows: {
+        file_id: chosen.id, total: rows.length, offset: page!.offset,
+        items: rows.slice(page!.offset, page!.offset + ROWS_PER_PAGE).map(showRow),
+      },
+    } : {}),
+    known_accounts: accounts.map(({ name, owner }) => ({ name, owner })),
+    categories,
+  };
+}
+
+export type Proposal = {
+  source: string;
+  balances: { label: string; amount: string; date: string; currency?: string; asset_id?: string }[];
+};
+
+/** Put balances into the import for review. Nothing reaches the user's assets until they approve it. */
+export async function proposeBalances(ctx: DraftContext, { source, balances }: Proposal) {
+  const assets = await loadAssets(ctx);
+  const blank = balances.map(({ label }, index): Balance => ({
+    index, label, valueCents: 0, currency: "", date: "", assetId: "", assetSure: false,
+  }));
+  // The same checks as when the user edits a balance in the app.
+  const checked = await updateBalances(ctx, { id: "", fileName: "", institution: source, balances: blank },
+    balances.map(({ amount, date, currency, asset_id }, index) => ({ index, amount, date, currency, assetId: asset_id })));
+  if ("error" in checked) throw new ToolProblem(checked.error);
+  const read = await Promise.all(checked.shot.balances.map(async (balance) =>
+    balance.assetId
+      ? { ...balance, assetSure: false }
+      : { ...balance, ...(await recallAsset(ctx, source, balance, assets)) }));
+
+  const draft = (await findOpenDraft(ctx)) ?? (await createDraft(ctx));
+  if (draft.status !== "open") throw new ToolProblem("An import is partly saved. Finish it with save_import first.");
+  // A repeated call must not add the same balances twice.
+  const { screenshots } = await loadDraftContents(ctx, draft.id);
+  const key = (institution: string, items: Balance[]) =>
+    JSON.stringify([institution, items.map(({ label, valueCents, currency, date }) => [label, valueCents, currency, date])]);
+  const existing = screenshots.find((shot) => key(shot.institution, shot.balances) === key(source, read));
+  if (existing) {
+    await saveScreenshot(ctx, {
+      ...existing, balances: existing.balances.map((balance, i) => (read[i].assetId ? read[i] : balance)),
+    });
+  } else {
+    await addScreenshot(ctx, draft.id, { fileName: `From Claude: ${source}`.slice(0, 160), institution: source, balances: read });
+  }
+  return describeImport(ctx);
+}

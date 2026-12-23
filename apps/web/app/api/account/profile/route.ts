@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createSessionClient } from "../../../../lib/api-auth";
+import { createDatabasesClient, createSessionClient, getServerConfig } from "../../../../lib/api-auth";
+import { removeUserConnections } from "../../../../lib/mcp/oauth";
 import {
   validateBody,
   UpdateNameSchema,
@@ -78,6 +79,14 @@ export async function PATCH(request: Request) {
         parsed.data.password,
         parsed.data.oldPassword
       );
+
+      // A new password also disconnects Claude. The password has changed either way.
+      const config = getServerConfig();
+      if (config) {
+        await sessionClient.account.get()
+          .then((user) => removeUserConnections(createDatabasesClient(config), config.databaseId, user.$id))
+          .catch((error: unknown) => console.error("Could not remove connections:", error));
+      }
       return NextResponse.json({ success: true });
     }
 

@@ -1,7 +1,10 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Card, SectionHead } from "@tandemly/ui";
 import { getApiContext } from "../../../lib/api-auth";
+import { MCP_PATH, originOf } from "../../../lib/mcp/oauth";
+import ConnectedApps from "./ConnectedApps";
 import MembersSection from "./MembersSection";
 
 export default async function SettingsPage() {
@@ -21,6 +24,7 @@ export default async function SettingsPage() {
         currentUserId={ctx.user.$id}
         userRole={ctx.role}
       />
+      <ConnectedApps connectorUrl={`${originOf(await headers())}${MCP_PATH}`} />
       <Card title="Plan & Billing">
         <div className="list-row">
           <div>

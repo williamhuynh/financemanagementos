@@ -119,23 +119,21 @@ export const getApiContext = cache(async (): Promise<ApiContext | null> => {
     }
   }
 
-  // 5+6. Validate workspace membership and fetch workspace doc in parallel
-  // (both only need activeWorkspaceId, which is now known)
-  const adminDatabases = createDatabasesClient(config);
+  // 5-7. Validate membership and return a context with the API key databases client
+  return loadWorkspaceContext(config, user, activeWorkspaceId);
+});
+
+/** Check that a signed-in user belongs to a workspace, and load what every request needs. */
+export async function loadWorkspaceContext(
+  config: ApiConfig, user: AuthenticatedUser, workspaceId: string
+): Promise<ApiContext> {
+  const databases = createDatabasesClient(config);
   const [membership, workspaceDoc] = await Promise.all([
-    adminDatabases.listDocuments(
-      config.databaseId,
-      COLLECTIONS.WORKSPACE_MEMBERS,
-      [
-        Query.equal('user_id', user.$id),
-        Query.equal('workspace_id', activeWorkspaceId),
-      ]
-    ),
-    adminDatabases.getDocument(
-      config.databaseId,
-      COLLECTIONS.WORKSPACES,
-      activeWorkspaceId
-    ),
+    databases.listDocuments(config.databaseId, COLLECTIONS.WORKSPACE_MEMBERS, [
+      Query.equal('user_id', user.$id),
+      Query.equal('workspace_id', workspaceId),
+    ]),
+    databases.getDocument(config.databaseId, COLLECTIONS.WORKSPACES, workspaceId),
   ]);
 
   if (membership.documents.length === 0) {
@@ -144,14 +142,10 @@ export const getApiContext = cache(async (): Promise<ApiContext | null> => {
 
   if (membership.documents.length > 1) {
     // Should be prevented by unique index
-    console.error('Duplicate workspace memberships found', {
-      userId: user.$id,
-      workspaceId: activeWorkspaceId,
-    });
+    console.error('Duplicate workspace memberships found', { userId: user.$id, workspaceId });
     throw new Error('Data integrity error: duplicate memberships');
   }
 
-  // 7. Return context with API key databases client (for data access)
   return {
     config,
     user: {
@@ -161,14 +155,14 @@ export const getApiContext = cache(async (): Promise<ApiContext | null> => {
       emailVerification: user.emailVerification,
       labels: user.labels,
     },
-    workspaceId: activeWorkspaceId,
+    workspaceId,
     role: membership.documents[0].role as WorkspaceMemberRole,
     plan: (workspaceDoc.plan as string) || "free",
     featureOverrides: (workspaceDoc.feature_overrides as string) || "[]",
     currency: (workspaceDoc.currency as string) || "AUD",
-    databases: adminDatabases,
+    databases,
   };
-});
+}
 
 /**
  * Create a server-side Appwrite databases client.

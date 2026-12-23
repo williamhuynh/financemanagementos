@@ -173,6 +173,11 @@ export const ImportDraftUpdateSchema = z.object({
 
 export const ImportDraftCommitSchema = z.object({ approval: z.string().max(64) });
 
+// ─── Claude connector ────────────────────────────────────────
+
+/** `query` is the sign-in page's own query string, as Claude sent it. */
+export const ConnectorApprovalSchema = z.object({ query: z.string().max(4000), workspaceId: z.string().max(64) });
+
 // ─── Import Presets ──────────────────────────────────────────
 
 const MappingKeySchema = z.enum([

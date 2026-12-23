@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
-import { Client, Account } from "node-appwrite";
+import { Client, Account, Databases } from "node-appwrite";
 import { rateLimit, AUTH_RATE_LIMITS } from "../../../../lib/rate-limit";
+import { getServerConfig } from "../../../../lib/api-auth";
+import { removeUserConnections } from "../../../../lib/mcp/oauth";
 import { validateBody, ResetPasswordSchema } from "../../../../lib/validations";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +41,13 @@ export async function POST(request: Request) {
     const account = new Account(client);
 
     await account.updateRecovery(userId, secret, password);
+
+    // A new password also disconnects Claude. The password has changed either way.
+    const config = getServerConfig();
+    if (config) {
+      await removeUserConnections(new Databases(client), config.databaseId, userId)
+        .catch((error: unknown) => console.error("Could not remove connections:", error));
+    }
 
     return NextResponse.json({
       success: true,

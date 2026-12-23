@@ -19,6 +19,8 @@ describe("COLLECTIONS", () => {
       "IMPORT_DRAFTS",
       "IMPORT_DRAFT_FILES",
       "IMPORT_MEMORY",
+      "MCP_CONNECTIONS",
+      "MCP_TOKENS",
     ] as const;
 
     for (const key of required) {

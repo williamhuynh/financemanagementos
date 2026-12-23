@@ -1,0 +1,67 @@
+"use client";
+
+import { useState } from "react";
+import { apiFetch } from "../../../lib/api-fetch";
+
+type Props = {
+  app: string;
+  workspaceId: string;
+  workspaceName: string;
+  email: string;
+  canSave: boolean;
+  canUndo: boolean;
+  /** The parameters Claude sent, checked again when the user allows access. */
+  query: string;
+  cancelUrl: string;
+};
+
+export default function AuthorizeClient({ app, workspaceId, workspaceName, email, canSave, canUndo, query, cancelUrl }: Props) {
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+
+  const allow = async () => {
+    setWorking(true);
+    setError("");
+    try {
+      const response = await apiFetch("/api/oauth/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, workspaceId }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      window.location.assign(body.redirectTo);
+    } catch (problem) {
+      setError((problem instanceof Error && problem.message) || "Could not connect. Try again.");
+      setWorking(false);
+    }
+  };
+
+  return (
+    <div className="auth-page">
+      <div className="card auth-card">
+        <div className="eyebrow">Tandemly</div>
+        <h1 className="auth-title">Connect {app}?</h1>
+        <p className="auth-sub">
+          {app} will have access to <strong>{workspaceName}</strong> as {email}.
+          {app === "Claude Code" ? " It runs on this computer. Only allow this if you just started it yourself." : ""}
+        </p>
+        <ul className="connect-list">
+          <li>See transactions, spending, accounts and asset values</li>
+          {canSave ? <li>Prepare imports and balances, and save them when you agree</li> : null}
+          {canUndo ? <li>Undo an import when you ask</li> : null}
+        </ul>
+        <p className="auth-hint">
+          What {app} reads is sent to Anthropic. You can disconnect at any time in Settings.
+        </p>
+        <div className="connect-actions">
+          <a className="ghost-btn" href={cancelUrl}>Cancel</a>
+          <button className="primary-btn" type="button" onClick={allow} disabled={working}>
+            {working ? "Connecting..." : "Allow"}
+          </button>
+        </div>
+        {error ? <p className="auth-error" role="alert">{error}</p> : null}
+      </div>
+    </div>
+  );
+}

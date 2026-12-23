@@ -34,9 +34,13 @@ export async function middleware(request: NextRequest) {
   const isPublicApi =
     pathname.startsWith("/api/health") ||
     pathname.startsWith("/api/invitations/verify");
+  // The Claude connector checks its own access tokens, not the session cookie.
+  const isConnectorRoute =
+    ["/api/mcp", "/api/oauth/token", "/api/oauth/register"].includes(pathname) ||
+    pathname.startsWith("/.well-known/oauth-");
 
   // Allow public routes and auth API endpoints
-  if (isPublicRoute || isApiAuthRoute || isPublicAsset || isPwaAsset || isPublicApi) {
+  if (isPublicRoute || isApiAuthRoute || isPublicAsset || isPwaAsset || isPublicApi || isConnectorRoute) {
     return NextResponse.next();
   }
 
@@ -57,7 +61,7 @@ export async function middleware(request: NextRequest) {
       const loginUrl = new URL("/login", request.url);
       // Preserve the intended destination
       if (pathname !== "/") {
-        loginUrl.searchParams.set("next", pathname);
+        loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
       }
       return NextResponse.redirect(loginUrl);
     }
