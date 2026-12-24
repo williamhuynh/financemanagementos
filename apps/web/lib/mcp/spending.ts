@@ -2,7 +2,8 @@ import { Query } from "node-appwrite";
 import { COLLECTIONS } from "../collection-names";
 import { buildCashFlowWaterfall, isTransferCategory } from "../data";
 import { accountOf, listAll, listTransactions, type Document, type DraftContext } from "../imports/store";
-import { centsToAmount, parseCents, parseIsoDate } from "../imports/values";
+import { centsToAmount, parseIsoDate } from "../imports/values";
+import { signedCents } from "../records/transactions";
 
 const MAX_MONTHS = 24;
 
@@ -27,12 +28,6 @@ async function loadTransferIds(ctx: DraftContext): Promise<Set<string>> {
 
 const categoryOf = (doc: Document) => String(doc.category_name || "Uncategorised");
 const dateOf = (doc: Document) => parseIsoDate(String(doc.date ?? "")) ?? "";
-/** Older rows may store a plain amount and give the direction separately. */
-function signedCents(doc: Document): number {
-  const cents = parseCents(String(doc.amount ?? "")) ?? 0;
-  if (doc.direction === "debit") return -Math.abs(cents);
-  return doc.direction === "credit" ? Math.abs(cents) : cents;
-}
 
 /** Income and spending by category for each month, worked out as the dashboard does. */
 export async function summariseMonths(ctx: DraftContext, months: string[], currency: string) {
@@ -74,6 +69,7 @@ export async function searchTransactions(ctx: DraftContext, search: Search) {
   const text = search.text?.toLowerCase() ?? "";
   const found = docs
     .map((doc) => ({
+      transaction_id: doc.$id,
       date: dateOf(doc),
       description: String(doc.description ?? ""),
       cents: signedCents(doc),

@@ -43,8 +43,9 @@ export default async function AuthorizePage({ searchParams }: Props) {
       workspaceId={ctx.workspaceId}
       workspaceName={String(workspace.name)}
       email={ctx.user.email}
-      canSave={hasPermission(ctx.role, "write")}
-      canUndo={hasPermission(ctx.role, "delete")}
+      canWrite={hasPermission(ctx.role, "write")}
+      canDelete={hasPermission(ctx.role, "delete")}
+      canManage={hasPermission(ctx.role, "admin")}
       query={query.toString()}
       cancelUrl={answerUrl(access, origin, { error: "access_denied" })}
     />

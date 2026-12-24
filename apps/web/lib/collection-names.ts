@@ -8,6 +8,7 @@ export const COLLECTIONS = {
   CATEGORIES: 'categories',
   IMPORTS: 'imports',
   MONTHLY_SNAPSHOTS: 'monthly_snapshots',
+  MONTHLY_CLOSES: 'monthly_closes',
   CASH_LOGS: 'cash_logs',
   TRANSFER_PAIRS: 'transfer_pairs',
   IMPORT_PRESETS: 'import_presets',

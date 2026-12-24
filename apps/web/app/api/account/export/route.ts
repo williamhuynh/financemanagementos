@@ -89,7 +89,7 @@ export async function GET(request: Request) {
         return all;
       };
 
-      const [transactions, categories, assets, assetValues, cashLogs, imports, transferPairs, snapshots, importDrafts, importDraftFiles, importMemory] =
+      const [transactions, categories, assets, assetValues, cashLogs, imports, transferPairs, snapshots, importDrafts, importDraftFiles, importMemory, monthlyCloses, activityHistory] =
         await Promise.all([
           fetchAll(COLLECTIONS.TRANSACTIONS),
           fetchAll(COLLECTIONS.CATEGORIES),
@@ -102,6 +102,8 @@ export async function GET(request: Request) {
           fetchAll(COLLECTIONS.IMPORT_DRAFTS),
           fetchAll(COLLECTIONS.IMPORT_DRAFT_FILES),
           fetchAll(COLLECTIONS.IMPORT_MEMORY),
+          fetchAll(COLLECTIONS.MONTHLY_CLOSES),
+          fetchAll(COLLECTIONS.AUDIT_LOGS),
         ]);
 
       workspaces.push({
@@ -119,6 +121,8 @@ export async function GET(request: Request) {
         importDrafts,
         importDraftFiles,
         importMemory,
+        monthlyCloses,
+        activityHistory,
       });
     }
 

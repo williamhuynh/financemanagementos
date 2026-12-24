@@ -190,10 +190,15 @@ export async function POST(request: Request) {
   check in `middleware.ts`. Everything else, including `/api/oauth/approve`, still needs it.
 - `authenticate()` rechecks the user, membership and role on every call. Tools (`lib/mcp/server.ts`)
   a role does not allow are not registered.
-- Tools reuse the import engine. They propose into a draft, and only `save_import` writes, using the
-  `approval` value from the review the user agreed to. Do not add a tool that accepts bulk transactions.
+- Tools are grouped in `lib/mcp/tools/`. The rules for changing records live in `lib/records/` and are shared
+  with the API routes, so put a new rule there, not in a tool or a route. Throw `Problem` for anything the user
+  can put right, and call `logChange()` for every change.
+- Make each tool safe to call twice, scope it to the workspace, and return what was there before a change or delete.
+- Import tools propose into a draft, and only `save_import` writes it, using the `approval` value from the
+  review the user agreed to. Statements go through the Import page, not `add_transactions`.
 - Give each tool a title and correct `readOnlyHint` / `destructiveHint`: apps use them to decide when to ask.
-- Setup: `node scripts/appwrite-schema-connector.mjs` creates the two collections.
+- Setup: `node scripts/appwrite-schema-connector.mjs` creates the two collections, and
+  `node scripts/appwrite-schema-audit.mjs` the activity history.
 
 ### Rate limiting
 - Auth endpoints use `lib/rate-limit.ts` (in-memory sliding window)

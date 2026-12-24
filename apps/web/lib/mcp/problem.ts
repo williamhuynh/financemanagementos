@@ -1,2 +1,4 @@
-/** Something the app or the user can put right. Its message is safe to show. */
-export class ToolProblem extends Error {}
+import { Problem } from "../problem";
+
+/** Something the app or the user can put right. */
+export class ToolProblem extends Problem {}

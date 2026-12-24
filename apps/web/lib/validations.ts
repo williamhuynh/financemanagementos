@@ -60,13 +60,13 @@ export const UpdatePasswordSchema = z.object({
 // ─── Categories ──────────────────────────────────────────────
 
 export const CategoryCreateSchema = z.object({
-  name: trimmedString.min(1, "Category name is required").max(100),
+  name: trimmedString.min(1, "Category name is required").max(80),
   group: z.enum(["income", "expense"]).optional().default("expense"),
   color: trimmedString.max(20).optional().default(""),
 });
 
 export const CategoryUpdateSchema = z.object({
-  name: trimmedString.min(1).max(100).optional(),
+  name: trimmedString.min(1).max(80).optional(),
   group: z.enum(["income", "expense"]).optional(),
   color: trimmedString.max(20).optional(),
 });
@@ -261,12 +261,12 @@ export const InvitationAcceptSchema = z.object({
 
 export const MonthlyCloseCreateSchema = z.object({
   month: trimmedString.regex(yearMonthPattern, "Month must be YYYY-MM format"),
-  notes: trimmedString.max(1000).optional(),
+  notes: trimmedString.max(200).optional(),
 });
 
 export const MonthlyCloseReopenSchema = z.object({
   month: trimmedString.regex(yearMonthPattern, "Month must be YYYY-MM format"),
-  notes: trimmedString.max(1000).optional(),
+  notes: trimmedString.max(200).optional(),
 });
 
 // ─── Suggest Mapping ─────────────────────────────────────────
