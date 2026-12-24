@@ -5,7 +5,6 @@ import { Problem } from "../problem";
 import { rateLimit } from "../rate-limit";
 import { requireWorkspacePermission } from "../workspace-guard";
 import type { ApiContext, Permission } from "../workspace-types";
-import { ImportFileError } from "./process-file";
 import { PROGRESS_TYPE, type Report } from "./progress";
 import { getDraft, type Draft } from "./store";
 
@@ -18,7 +17,6 @@ export const errorResponse = (error: string, status: number) => NextResponse.jso
 
 function toErrorResponse(error: unknown) {
   if (error instanceof Problem) return errorResponse(error.message, error.status);
-  if (error instanceof ImportFileError) return errorResponse(error.message, 422);
   if (error instanceof Error) {
     if (error.message.includes("not member")) return errorResponse("Access denied", 403);
     if (error.message.includes("Insufficient permission")) return errorResponse("Insufficient permissions", 403);

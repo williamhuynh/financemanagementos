@@ -350,7 +350,7 @@ describe("access", () => {
       "list_categories", "list_months", "list_cash_notes", "list_imports", "recent_changes",
     ];
     const writes = [
-      "propose_balances", "review_import", "update_import", "remove_from_import", "save_import",
+      "add_file_to_import", "propose_balances", "review_import", "update_import", "remove_from_import", "save_import",
       "add_transactions", "update_transactions", "match_transfers", "add_asset", "update_asset", "update_asset_values",
     ];
     const deletes = [

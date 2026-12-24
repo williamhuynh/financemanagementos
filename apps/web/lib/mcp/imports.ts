@@ -1,11 +1,14 @@
 import { loadAssets, recallAsset, updateBalances, type ReviewBalance } from "../imports/balances";
 import { UNCATEGORISED } from "../imports/types";
+import { processFile, type Reading } from "../imports/process-file";
 import { reviewDraft } from "../imports/review";
 import {
-  addScreenshot, createDraft, findLastSaved, findOpenDraft, loadCategories, loadDraftContents, loadRecent, saveScreenshot, type DraftContext,
+  addDraftFile, addScreenshot, createDraft, findLastSaved, findOpenDraft, hasDraftFile, loadCategories, loadDraftContents, loadRecent,
+  saveScreenshot, uploadId, type DraftContext,
 } from "../imports/store";
+import type { ApiContext } from "../workspace-types";
 import type { Balance, QuestionKind, ReviewRow } from "../imports/types";
-import { centsToAmount } from "../imports/values";
+import { centsToAmount, parseCents } from "../imports/values";
 import { ToolProblem } from "./problem";
 
 const QUESTIONS: Record<QuestionKind, string> = {
@@ -120,6 +123,13 @@ export type Proposal = {
   balances: { label: string; amount: string; date: string; currency?: string; asset_id?: string }[];
 };
 
+/** The import to add to. One that is partly saved must be finished first. */
+async function openOrStartDraft(ctx: DraftContext) {
+  const draft = (await findOpenDraft(ctx)) ?? (await createDraft(ctx));
+  if (draft.status !== "open") throw new ToolProblem("An import is partly saved. Finish it with save_import first.");
+  return draft;
+}
+
 /** Put balances into the import for review. Nothing reaches the user's assets until they approve it. */
 export async function proposeBalances(ctx: DraftContext, { source, balances }: Proposal) {
   const assets = await loadAssets(ctx);
@@ -135,8 +145,7 @@ export async function proposeBalances(ctx: DraftContext, { source, balances }: P
       ? { ...balance, assetSure: false }
       : { ...balance, ...(await recallAsset(ctx, source, balance, assets)) }));
 
-  const draft = (await findOpenDraft(ctx)) ?? (await createDraft(ctx));
-  if (draft.status !== "open") throw new ToolProblem("An import is partly saved. Finish it with save_import first.");
+  const draft = await openOrStartDraft(ctx);
   // A repeated call must not add the same balances twice.
   const { screenshots } = await loadDraftContents(ctx, draft.id);
   const key = (institution: string, items: Balance[]) =>
@@ -148,6 +157,64 @@ export async function proposeBalances(ctx: DraftContext, { source, balances }: P
     });
   } else {
     await addScreenshot(ctx, draft.id, { fileName: `From a connected app: ${source}`.slice(0, 160), institution: source, balances: read });
+  }
+  return describeImport(ctx);
+}
+
+export type FileText = {
+  file_name: string; text: string; row_count: number;
+  net_total?: string; opening_balance?: string; closing_balance?: string;
+};
+
+/**
+ * The app copied this text out of a file, and could have skipped a row or changed
+ * a figure. Refuse it unless the figures agree with something else in the file.
+ * Which way the amounts go is settled later, so only the size of a total counts.
+ */
+function checkCopy({ row_count, net_total, opening_balance, closing_balance }: FileText) {
+  const cents = (name: string, value: string) => {
+    const parsed = parseCents(value);
+    if (parsed === null) throw new ToolProblem(`${name} is not an amount.`);
+    return parsed;
+  };
+  return ({ rows, mapping, balanceCheck }: Reading) => {
+    if (!mapping) {
+      throw new ToolProblem("The columns could not be read. Send it again with the headings Date, Description and Amount, and money out negative.");
+    }
+    const readable = rows.filter((row) => !row.invalid);
+    if (!readable.length) throw new ToolProblem("No transactions could be read. Check the dates and amounts.");
+    if (row_count !== rows.length && row_count !== readable.length) {
+      throw new ToolProblem("The number of rows that arrived is not row_count, so some may be missing or repeated. Compare the text with the file and send all of it again. Do not change row_count to fit.");
+    }
+    if (balanceCheck === "ok") return;
+
+    const moved = Math.abs(readable.reduce((sum, row) => sum + row.amountCents, 0));
+    const matches = (total: number) => Math.abs(total) === moved;
+    const wrong = "so a row or amount may have been copied wrongly. Compare each row with the file and send it again. Do not change the figures to fit. If it still fails, ask the user to add the file on the Import page.";
+    if (opening_balance !== undefined && closing_balance !== undefined) {
+      if (!matches(cents("closing_balance", closing_balance) - cents("opening_balance", opening_balance))) {
+        throw new ToolProblem(`The transactions do not add up to the change between the opening and closing balance, ${wrong}`);
+      }
+    } else if (net_total !== undefined) {
+      if (!matches(cents("net_total", net_total))) throw new ToolProblem(`The transactions do not add up to net_total, ${wrong}`);
+    } else if (balanceCheck === "mismatch") {
+      throw new ToolProblem(`The Balance column does not follow from the amounts, ${wrong}`);
+    } else {
+      throw new ToolProblem("This cannot be checked. Send the opening_balance and closing_balance printed in the file. If it shows none, work out net_total from the file.");
+    }
+  };
+}
+
+/** Put a bank export into the import for review, read just as the Import page reads a file. */
+export async function addFileText(ctx: DraftContext & Pick<ApiContext, "source">, file: FileText) {
+  const input = Buffer.from(file.text);
+  const existing = await findOpenDraft(ctx);
+  if (!existing || !(await hasDraftFile(ctx, uploadId(existing.id, input)))) {
+    if (existing && existing.status !== "open") await openOrStartDraft(ctx);
+    const read = await processFile(ctx, file.file_name, input, { check: checkCopy(file) });
+    const draft = await openOrStartDraft(ctx);
+    const warnings = [...read.warnings, `Copied in by ${ctx.source?.app ?? "a connected app"}, not read from the original file.`];
+    await addDraftFile(ctx, draft.id, { ...read, warnings }, uploadId(draft.id, input));
   }
   return describeImport(ctx);
 }

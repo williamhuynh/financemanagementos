@@ -15,7 +15,7 @@ import { ImportDraftUpdateSchema } from "../validations";
 import { hasPermission } from "../workspace-permissions";
 import type { ApiContext } from "../workspace-types";
 import { Problem } from "../problem";
-import { describeImport, proposeBalances } from "./imports";
+import { addFileText, describeImport, proposeBalances } from "./imports";
 import { ToolProblem } from "./problem";
 import { ADDS, CHANGES, isoDate, month, READS, type AddTool } from "./tool";
 import { addAssetTools } from "./tools/assets";
@@ -27,7 +27,7 @@ const INSTRUCTIONS = `Tandemly holds this family's bank transactions, assets and
 
 Adding things
 - One or a few transactions the user tells you about, cash or not: add_transactions. Cash goes to the account Cash.
-- Bank exports (CSV, Excel, PDF): ask the user to drop them on the Import page in Tandemly, then use review_import. Never retype a statement with add_transactions.
+- A bank export or statement attached to the chat: add_file_to_import, one call for each file, then review it with the user. If it has more than about 200 rows, or you cannot copy all of it exactly, ask the user to drop it on the Import page in Tandemly instead, then use review_import. Never use add_transactions for a statement.
 - A balance the user states for a known asset: update_asset_values. Balances from screenshots, or when you are not sure which asset one belongs to: propose_balances, then review with the user.
 - Copy figures exactly and never estimate one.
 - To catch up: call whats_missing, then ask the user for what is overdue.
@@ -115,13 +115,26 @@ export function buildServer(ctx: ApiContext): McpServer {
 
   tool("review_import", "write", READS, {
     title: "Review the current import",
-    description: "Show the user's unfinished import: files they dropped into Tandemly, proposed balances, open questions, and what would be saved. Give file_id to also list that file's rows, 100 at a time.",
+    description: "Show the user's unfinished import: files added to it, proposed balances, open questions, and what would be saved. Give file_id to also list that file's rows, 100 at a time.",
     input: z.object({
       file_id: z.string().max(36).optional(),
       show: z.enum(["needs_check", "all"]).default("needs_check").describe("Rows to list for file_id"),
       offset: z.number().int().min(0).default(0),
     }),
   }, ({ file_id, show, offset }) => describeImport(ctx, file_id ? { fileId: file_id, show, offset } : undefined));
+
+  tool("add_file_to_import", "write", ADDS, {
+    title: "Add a bank export to the import",
+    description: "Add one bank export or statement to the import for the user to review. Saves nothing. It finds the account and skips transactions already saved. Send every row, for one account. If it is refused, check your copy against the file.",
+    input: z.object({
+      file_name: z.string().trim().min(1).max(160).describe("The file's own name, which helps find the account"),
+      text: z.string().min(1).max(400_000).describe("For a CSV, its exact text with the headings and every column. For Excel or PDF, the transactions as CSV with the headings Date, Description, Amount, and Balance if shown. Dates as YYYY-MM-DD, money out negative."),
+      row_count: z.number().int().min(1).max(5000).describe("How many transactions the file has, counted from the file itself"),
+      opening_balance: z.string().max(30).optional().describe("As printed, before the first transaction. Give both balances when the file shows them."),
+      closing_balance: z.string().max(30).optional().describe("As printed, after the last transaction"),
+      net_total: z.string().max(30).optional().describe("Money in less money out, worked out from the file. Needed only if it shows no balances."),
+    }),
+  }, (file) => addFileText(ctx, file));
 
   tool("propose_balances", "write", ADDS, {
     title: "Propose balances",

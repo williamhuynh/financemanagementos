@@ -77,11 +77,26 @@ export async function findOpenDraft({ databases, config, workspaceId, user }: Dr
   return documents[0] ? toDraft(documents[0] as Document) : null;
 }
 
-export async function createDraft({ databases, config, workspaceId, user }: DraftContext): Promise<Draft> {
-  const doc = await databases.createDocument(config.databaseId, COLLECTIONS.IMPORT_DRAFTS, ID.unique(), {
-    workspace_id: workspaceId, created_by: user.$id, status: "open",
-  });
-  return toDraft(doc as Document);
+/**
+ * Start an import. Its ID follows from the user's previous one, so files sent at
+ * the same moment all join the same import instead of each starting their own.
+ */
+export async function createDraft(ctx: DraftContext): Promise<Draft> {
+  const { databases, config, workspaceId, user } = ctx;
+  const { documents } = await databases.listDocuments(config.databaseId, COLLECTIONS.IMPORT_DRAFTS, [
+    Query.equal("workspace_id", workspaceId), Query.equal("created_by", user.$id), Query.orderDesc("$createdAt"), Query.limit(1),
+  ]);
+  const id = createHash("sha256").update(JSON.stringify([workspaceId, user.$id, documents[0]?.$id ?? ""])).digest("hex").slice(0, 20);
+  try {
+    const doc = await databases.createDocument(config.databaseId, COLLECTIONS.IMPORT_DRAFTS, id, {
+      workspace_id: workspaceId, created_by: user.$id, status: "open",
+    });
+    return toDraft(doc as Document);
+  } catch (error) {
+    const started = isAppwriteError(error, 409) ? await getDraft(ctx, id) : null;
+    if (!started) throw error;
+    return started;
+  }
 }
 
 /** Look up a draft in this workspace. Anything else, including other workspaces, is null. */

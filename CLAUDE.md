@@ -195,7 +195,9 @@ export async function POST(request: Request) {
   can put right, and call `logChange()` for every change.
 - Make each tool safe to call twice, scope it to the workspace, and return what was there before a change or delete.
 - Import tools propose into a draft, and only `save_import` writes it, using the `approval` value from the
-  review the user agreed to. Statements go through the Import page, not `add_transactions`.
+  review the user agreed to. Statements go through the import engine, never `add_transactions`.
+- `add_file_to_import` takes text an AI copied, so it is refused unless its rows agree with the row count and with
+  a running balance, the printed balances or a stated total.
 - Give each tool a title and correct `readOnlyHint` / `destructiveHint`: apps use them to decide when to ask.
 - Setup: `node scripts/appwrite-schema-connector.mjs` creates the two collections, and
   `node scripts/appwrite-schema-audit.mjs` the activity history.
