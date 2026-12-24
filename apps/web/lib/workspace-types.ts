@@ -53,6 +53,8 @@ export interface ApiContext {
   plan: string;
   featureOverrides: string;
   currency: string;
+  /** Where the request came from, for the activity history. */
+  source?: { ip?: string; app?: string };
   databases: any; // Databases type from node-appwrite
 }
 

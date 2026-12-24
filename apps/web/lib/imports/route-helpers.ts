@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getApiContext } from "../api-auth";
+import { getClientIp } from "../audit";
+import { Problem } from "../problem";
 import { rateLimit } from "../rate-limit";
 import { requireWorkspacePermission } from "../workspace-guard";
 import type { ApiContext, Permission } from "../workspace-types";
@@ -15,12 +17,13 @@ export const WORK_BUDGET_MS = 40_000;
 export const errorResponse = (error: string, status: number) => NextResponse.json({ error }, { status });
 
 function toErrorResponse(error: unknown) {
+  if (error instanceof Problem) return errorResponse(error.message, error.status);
   if (error instanceof ImportFileError) return errorResponse(error.message, 422);
   if (error instanceof Error) {
     if (error.message.includes("not member")) return errorResponse("Access denied", 403);
     if (error.message.includes("Insufficient permission")) return errorResponse("Insufficient permissions", 403);
   }
-  console.error("Import draft error:", error);
+  console.error("Request failed:", error);
   return errorResponse("Internal server error", 500);
 }
 
@@ -57,7 +60,7 @@ export async function withProgress(request: Request, work: (report: Report) => P
   });
 }
 
-/** Shared checks for every import draft route: rate limit, sign-in, permission, errors. */
+/** Shared checks for a route: rate limit, sign-in, permission, errors. */
 export async function withContext(
   request: Request, permission: Permission, limit: Limit, handler: (ctx: ApiContext) => Promise<Response>
 ): Promise<Response> {
@@ -67,7 +70,7 @@ export async function withContext(
     const ctx = await getApiContext();
     if (!ctx) return errorResponse("Unauthorized", 401);
     await requireWorkspacePermission(ctx.workspaceId, ctx.user.$id, permission);
-    return await handler(ctx);
+    return await handler({ ...ctx, source: { ip: getClientIp(request) } });
   } catch (error) {
     return toErrorResponse(error);
   }

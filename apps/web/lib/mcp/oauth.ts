@@ -196,11 +196,13 @@ export async function refreshTokens(store: Store, clientId: string, token: strin
 }
 
 /** Who an access token belongs to. Null when it is unknown, expired or disconnected. */
-export async function readAccessToken(store: Store, token: string): Promise<Owner | null> {
+export async function readAccessToken(store: Store, token: string): Promise<(Owner & { app: string }) | null> {
   const doc = await find(store, COLLECTIONS.MCP_TOKENS, tokenId(token));
   if (doc?.kind !== "access" || isExpired(doc)) return null;
   const connection = await find(store, COLLECTIONS.MCP_CONNECTIONS, String(doc.connection_id));
-  return connection && { userId: String(connection.user_id), workspaceId: String(connection.workspace_id) };
+  return connection && {
+    userId: String(connection.user_id), workspaceId: String(connection.workspace_id), app: String(connection.app),
+  };
 }
 
 /* ── Connections ────────────────────────────────────────── */

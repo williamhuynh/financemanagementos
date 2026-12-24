@@ -18,7 +18,9 @@ export async function authenticate(request: Request): Promise<ApiContext | null>
   const users = new Users(new Client().setEndpoint(config.endpoint).setProject(config.projectId).setKey(config.apiKey));
   try {
     const user = await users.get(owner.userId);
-    return user.status ? await loadWorkspaceContext(config, user, owner.workspaceId) : null;
+    if (!user.status) return null;
+    const ctx = await loadWorkspaceContext(config, user, owner.workspaceId);
+    return ctx && { ...ctx, source: { app: owner.app } };
   } catch (error) {
     const gone = (error as { code?: unknown }).code === 404;
     if (gone || (error instanceof Error && error.message.includes("not member"))) return null;

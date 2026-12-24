@@ -1,5 +1,7 @@
+import { after } from "next/server";
 import { Databases, ID } from "node-appwrite";
 import { COLLECTIONS } from "./collection-names";
+import type { ApiContext } from "./workspace-types";
 
 /**
  * Structured audit logging for mutation operations.
@@ -33,11 +35,30 @@ export interface AuditEntry {
  * Write an audit log entry. Fire-and-forget — errors are logged
  * but never thrown, so audit failures don't break business logic.
  */
-export async function writeAuditLog(
-  databases: Databases,
-  databaseId: string,
-  entry: AuditEntry
+export function writeAuditLog(databases: Databases, databaseId: string, entry: AuditEntry): Promise<void> {
+  const write = saveEntry(databases, databaseId, entry);
+  try {
+    // Callers do not wait, and the server may pause as soon as it has replied.
+    after(write);
+  } catch {
+    // Not inside a request, so nothing will cut it short.
+  }
+  return write;
+}
+
+/** Record a change made for a signed-in user, naming the connected app when one made it. */
+export function logChange(
+  { databases, config, workspaceId, user, source }: ApiContext,
+  action: AuditAction, resourceType: string, resourceId: string, summary: string
 ): Promise<void> {
+  return writeAuditLog(databases, config.databaseId, {
+    workspace_id: workspaceId, user_id: user.$id, action, resource_type: resourceType, resource_id: resourceId,
+    summary: source?.app ? `${summary} (through ${source.app})` : summary,
+    ip_address: source?.ip,
+  });
+}
+
+async function saveEntry(databases: Databases, databaseId: string, entry: AuditEntry): Promise<void> {
   try {
     await databases.createDocument(
       databaseId,
@@ -48,8 +69,8 @@ export async function writeAuditLog(
         user_id: entry.user_id,
         action: entry.action,
         resource_type: entry.resource_type,
-        resource_id: entry.resource_id,
-        summary: entry.summary,
+        resource_id: entry.resource_id.slice(0, 64),
+        summary: entry.summary.slice(0, 500),
         metadata: safeSerializeMetadata(entry.metadata),
         ip_address: entry.ip_address ?? "",
         created_at: new Date().toISOString(),

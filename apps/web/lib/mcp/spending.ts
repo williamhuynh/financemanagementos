@@ -74,6 +74,7 @@ export async function searchTransactions(ctx: DraftContext, search: Search) {
   const text = search.text?.toLowerCase() ?? "";
   const found = docs
     .map((doc) => ({
+      transaction_id: doc.$id,
       date: dateOf(doc),
       description: String(doc.description ?? ""),
       cents: signedCents(doc),
