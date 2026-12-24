@@ -85,6 +85,32 @@ describe("categorise", () => {
     expect(result).toMatchObject({ category: "Uncategorised", categoryConfident: false });
   });
 
+  it("shows AI what the user has put in each category, without numbers", async () => {
+    decideMock.mockResolvedValue({});
+    const past = [
+      { description: "Corner Store 12345678", amountCents: -5, category: "groceries" },
+      { description: "Fruit Barn", amountCents: -5, category: "Groceries" },
+      { description: "Fruit Barn", amountCents: -7, category: "Groceries" },
+      { description: "Employer Pay", amountCents: 900, category: "Income" },
+      { description: "Mystery", amountCents: -5, category: "Uncategorised" },
+    ];
+    await categorise([row("New Shop")], categories, past);
+    expect(decideMock.mock.calls[0][0]).toMatchObject({
+      past_choices: { Groceries: ["fruit barn", "corner store"], Income: ["employer pay (money in)"] },
+    });
+    expect(JSON.stringify(decideMock.mock.calls[0])).not.toMatch(/12345678|mystery/i);
+  });
+
+  it("keeps requests small however much history there is", async () => {
+    decideMock.mockResolvedValue({});
+    const many = Array.from({ length: 30 }, (_, i) => `Category ${i}`);
+    const words = (i: number) => `${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + (i % 25))} `.repeat(30);
+    const past = many.flatMap((category) => Array.from({ length: 50 }, (_, i) => ({ description: words(i), amountCents: -5, category })));
+    await categorise(Array.from({ length: 60 }, (_, i) => row(`Shop ${i}`)), many, past);
+    for (const call of decideMock.mock.calls) expect(JSON.stringify(call).length).toBeLessThan(32_000);
+    expect(decideMock.mock.calls.flatMap(([, questions]) => Object.keys(questions))).toHaveLength(60);
+  });
+
   it("splits large files into batches", async () => {
     decideMock.mockResolvedValue({});
     await categorise(Array.from({ length: 100 }, (_, i) => row(`Shop ${i}`)), categories, []);
