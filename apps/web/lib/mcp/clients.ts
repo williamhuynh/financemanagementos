@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { SHARED_ID } from "./shared-id";
 
 /**
  * Apps that may ask to connect. Any app can register, and nothing is saved when
@@ -42,6 +43,12 @@ export function describeCallback(uri: string): { place: string; onDevice: boolea
   const url = new URL(uri);
   if (url.protocol === "https:") return { place: url.host, onDevice: false };
   return { place: isLoopback(url) ? "this computer" : `the ${url.protocol.slice(0, -1)} app on this device`, onDevice: true };
+}
+
+function nameFromCallback(uri: string): string {
+  const url = new URL(uri);
+  if (isLoopback(url)) return "An app on this computer";
+  return (url.protocol === "https:" ? url.host : url.protocol.slice(0, -1)).slice(-NAME_LENGTH);
 }
 
 const isClaudeWeb = (uri: string) =>
@@ -91,13 +98,15 @@ function readClient(id: string): { name: string; redirectUris: string[] } | null
   return { name, redirectUris };
 }
 
-export const isKnownClient = (id: string) => id === CLAUDE_ID || readClient(id) !== null;
+export const isKnownClient = (id: string) => id === CLAUDE_ID || id === SHARED_ID || readClient(id) !== null;
 
 /** The name to show for a client using this callback, or null when it may not use it. */
 export function appFor(clientId: string, redirectUri: string): string | null {
   if (clientId === CLAUDE_ID) return isClaudeWeb(redirectUri) ? "Claude" : isClaudeCode(redirectUri) ? "Claude Code" : null;
+  if (!isSafeCallback(redirectUri)) return null;
+  if (clientId === SHARED_ID) return nameFromCallback(redirectUri);
   const client = readClient(clientId);
-  if (!client || !isSafeCallback(redirectUri)) return null;
+  if (!client) return null;
   return client.redirectUris.some((uri) => matches(uri, redirectUri)) ? client.name : null;
 }
 

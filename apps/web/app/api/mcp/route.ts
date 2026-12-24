@@ -21,7 +21,7 @@ async function handle(request: Request) {
         status: 401, headers: { "WWW-Authenticate": `Bearer ${sent}resource_metadata="${metadata}", scope="${SCOPE}"` },
       });
     }
-    return await createMcpHandler(() => buildServer(ctx)).fetch(request);
+    return await createMcpHandler(() => buildServer(ctx), { maxSubscriptions: 0 }).fetch(request);
   } catch (error) {
     console.error("Connector error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

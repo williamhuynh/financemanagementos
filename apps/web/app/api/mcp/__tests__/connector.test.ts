@@ -142,6 +142,37 @@ describe("connecting any app", () => {
     expect((await allow(accessQuery({ client_id: local, redirect_uri: "http://127.0.0.1:5123/other" }))).status).toBe(400);
   });
 
+  it("lets an app that asks for a client ID use the shared one, named after its site", async () => {
+    const shared = { client_id: "tandemly", redirect_uri: MUSE };
+    const { access_token } = await (await swap(await getCode(accessQuery(shared)), shared)).json();
+    expect((await rpc(access_token, "tools/list")).status).toBe(200);
+    expect((await (await connections(new Request(ORIGIN))).json()).connections[0].app).toBe("agent.example");
+    for (const redirect_uri of ["javascript://x/%0aalert(1)", "http://agent.example/cb", ""]) {
+      expect((await allow(accessQuery({ ...shared, redirect_uri }))).status, redirect_uri).toBe(400);
+    }
+    const other = { ...shared, redirect_uri: "https://other.example/cb" };
+    expect((await swap(await getCode(accessQuery(shared)), other)).status).toBe(400);
+  });
+
+  it("does not hold a request open to wait for changes", async () => {
+    const { access_token } = await connect();
+    const meta = {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "t", version: "1" },
+      "io.modelcontextprotocol/clientCapabilities": {},
+    };
+    const response = await mcp(new Request(`${ORIGIN}/api/mcp`, {
+      method: "POST",
+      headers: {
+        ...headers, "content-type": "application/json", accept: "application/json, text/event-stream",
+        authorization: `Bearer ${access_token}`, "mcp-protocol-version": "2026-07-28", "mcp-method": "subscriptions/listen",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "subscriptions/listen", params: { _meta: meta, notifications: { toolsListChanged: true } },
+      }),
+    }));
+    expect(await response.text()).toContain("Subscription limit reached");
+  });
+
   it("refuses a changed or made-up client ID", async () => {
     const [, signature] = (await newApp()).split(".");
     const forged = Buffer.from(JSON.stringify(["Muse", ["https://evil.example/"]])).toString("base64url");

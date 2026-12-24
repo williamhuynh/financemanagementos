@@ -40,7 +40,11 @@ const SAVES: Annotations = { readOnlyHint: false, destructiveHint: true, openWor
 
 /** The tools for one signed-in user. Those their role does not allow are left out. */
 export function buildServer(ctx: ApiContext): McpServer {
-  const server = new McpServer({ name: "tandemly", title: "Tandemly", version: "1.0.0" }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "tandemly", title: "Tandemly", version: "1.0.0" }, {
+    instructions: INSTRUCTIONS,
+    // Tools never change while connected. Saying so stops apps holding a request open to wait for changes.
+    capabilities: { tools: { listChanged: false } },
+  });
 
   function tool<Input extends z.ZodObject>(
     name: string, permission: Permission, annotations: Annotations,
