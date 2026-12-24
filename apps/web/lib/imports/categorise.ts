@@ -7,11 +7,32 @@ import { UNCATEGORISED, type ParsedRow } from "./types";
 const MAX_BATCH_BYTES = 24_000;
 const MAX_BATCH_QUESTIONS = 40;
 const CONCURRENCY = 4;
+const EXAMPLES_PER_CATEGORY = 12;
+const EXAMPLE_LENGTH = 40;
 
 export type PastTransaction = { description: string; amountCents: number; category: string };
 
 const groupKey = (row: { description: string; amountCents: number }) =>
   `${row.amountCents < 0 ? "out" : "in"}|${normaliseText(row.description)}`;
+
+/**
+ * What the user usually puts in each category: the most common descriptions,
+ * then the newest. Numbers are dropped, as they can be account or reference numbers.
+ */
+export function pastExamples(past: PastTransaction[], categories: string[]): Record<string, string[]> {
+  const counts = new Map(categories.map((name) => [name.toLowerCase(), new Map<string, number>()]));
+  for (const { category, description, amountCents } of past) {
+    const words = normaliseText(description).split(" ").filter((word) => word && !/\d/.test(word));
+    const seen = counts.get(category.toLowerCase());
+    if (!seen || words.length === 0) continue;
+    const example = words.join(" ").slice(0, EXAMPLE_LENGTH).trim() + (amountCents > 0 ? " (money in)" : "");
+    seen.set(example, (seen.get(example) ?? 0) + 1);
+  }
+  return Object.fromEntries(categories.flatMap((name) => {
+    const examples = [...counts.get(name.toLowerCase())!].sort((a, b) => b[1] - a[1]);
+    return examples.length ? [[name, examples.slice(0, EXAMPLES_PER_CATEGORY).map(([text]) => text)]] : [];
+  }));
+}
 
 /** Fill in categories: from the file, then past choices (newest first), then Jev. */
 export async function categorise(
@@ -38,7 +59,8 @@ export async function categorise(
   for (const row of rows) {
     if (!row.invalid && row.description && !certain(row)) unknown.set(groupKey(row), row);
   }
-  const chosen = await chooseCategories(unknown, categories.filter((name) => name !== UNCATEGORISED), report);
+  const choices = categories.filter((name) => name !== UNCATEGORISED);
+  const chosen = await chooseCategories(unknown, choices, pastExamples(past, choices), report);
 
   return rows.map((row) => {
     const category = certain(row) ?? chosen.get(groupKey(row));
@@ -46,12 +68,16 @@ export async function categorise(
   });
 }
 
-async function chooseCategories(unknown: Map<string, ParsedRow>, categories: string[], report: Report) {
+async function chooseCategories(
+  unknown: Map<string, ParsedRow>, categories: string[], examples: Record<string, string[]>, report: Report
+) {
   const chosen = new Map<string, string>();
   if (categories.length === 0) return chosen;
   const options = Object.fromEntries(categories.map((name, i) => [`c${i}`, name]));
   const bytesEach = Buffer.byteLength(JSON.stringify(options)) + 500;
-  const size = Math.max(1, Math.min(MAX_BATCH_QUESTIONS, Math.floor(MAX_BATCH_BYTES / bytesEach)));
+  const spare = MAX_BATCH_BYTES - Buffer.byteLength(JSON.stringify(examples));
+  const size = Math.max(1, Math.min(MAX_BATCH_QUESTIONS, Math.floor(spare / bytesEach)));
+  const hasExamples = Object.keys(examples).length > 0;
 
   const entries = [...unknown];
   const batches = Array.from({ length: Math.ceil(entries.length / size) }, (_, i) =>
@@ -66,8 +92,10 @@ async function chooseCategories(unknown: Map<string, ParsedRow>, categories: str
         direction: row.amountCents < 0 ? "money out" : "money in",
         amount: Math.abs(row.amountCents) / 100,
       }]));
-      const answers = await decide({ transactions: state }, Object.fromEntries(batch.map((_, i) => [`t${i}`, {
-        instructions: `Which budget category best fits transaction t${i}?`,
+      const answers = await decide({ transactions: state, ...(hasExamples ? { past_choices: examples } : {}) }, Object.fromEntries(batch.map((_, i) => [`t${i}`, {
+        instructions: hasExamples
+          ? `Which of the user's budget categories fits transaction t${i}? Follow past_choices, which shows what the user has put in each category. A refund belongs in the category of the original purchase.`
+          : `Which budget category best fits transaction t${i}?`,
         options,
       }])));
       batch.forEach(([key], i) => {
