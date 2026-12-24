@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Card } from "@tandemly/ui";
 import { apiFetch } from "../../../lib/api-fetch";
 import { formatDate } from "../../../lib/format-date";
+import { SHARED_ID } from "../../../lib/mcp/shared-id";
 import type { Connection } from "../../../lib/mcp/oauth";
 
 /** Shows how to connect an AI app, and what is connected now. */
@@ -48,6 +49,9 @@ export default function ConnectedApps({ connectorUrl }: { connectorUrl: string }
           <div className="row-title">Connect an AI app</div>
           <div className="row-sub">In Claude, Muse or another app that supports MCP, add a custom connector with this address:</div>
           <div className="row-sub connect-url">{connectorUrl}</div>
+          <div className="row-sub">
+            If it asks for a client ID, enter <span className="connect-url">{SHARED_ID}</span>. Leave any client secret empty.
+          </div>
         </div>
         <button className="ghost-btn" type="button" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
       </div>

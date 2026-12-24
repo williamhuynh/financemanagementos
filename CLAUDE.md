@@ -185,7 +185,7 @@ export async function POST(request: Request) {
 - **Sign-in** (`lib/mcp/oauth.ts`): our own OAuth server with PKCE. Any app may register
   (`lib/mcp/clients.ts`): its client ID is its name and callback addresses, signed with `SESSION_SECRET`,
   so nothing is stored. An app's name is its own claim, so the approval page always shows where the user
-  returns to. Tokens are tied to the app, and only their hashes are stored. Deleting an `mcp_connections` document ends access.
+  returns to. Apps that ask the user for a client ID use the fixed `tandemly`. Tokens are tied to the app, and only their hashes are stored. Deleting an `mcp_connections` document ends access.
 - `/api/mcp`, `/api/oauth/token`, `/api/oauth/register` and `/.well-known/oauth-*` skip the session
   check in `middleware.ts`. Everything else, including `/api/oauth/approve`, still needs it.
 - `authenticate()` rechecks the user, membership and role on every call. Tools (`lib/mcp/server.ts`)
