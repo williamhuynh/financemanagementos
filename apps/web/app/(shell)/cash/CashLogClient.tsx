@@ -391,7 +391,7 @@ export default function CashLogClient({
         setProcessedItems([]);
       } else {
         const errorData = await response.json().catch(() => ({}));
-        setError(errorData.detail || `Failed to commit entries (${response.status})`);
+        setError(errorData.error || `Failed to commit entries (${response.status})`);
       }
     } catch (err) {
       setError("Network error while committing entries");

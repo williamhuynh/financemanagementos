@@ -345,11 +345,24 @@ describe("access", () => {
   it("offers only the tools a role allows", async () => {
     const { access_token } = await connect();
     const names = async () => (await result(await rpc(access_token, "tools/list"))).tools.map((tool: { name: string }) => tool.name);
-    expect(await names()).toHaveLength(10);
-    role = "editor";
-    expect(await names()).not.toContain("undo_import");
-    role = "viewer";
-    expect(await names()).toEqual(["whats_missing", "list_accounts_and_assets", "get_spending", "search_transactions"]);
+    const reads = [
+      "whats_missing", "list_accounts_and_assets", "get_spending", "search_transactions", "find_transfers", "get_asset_history",
+      "list_categories", "list_months", "list_cash_notes", "list_imports", "recent_changes",
+    ];
+    const writes = [
+      "propose_balances", "review_import", "update_import", "remove_from_import", "save_import",
+      "add_transactions", "update_transactions", "match_transfers", "add_asset", "update_asset", "update_asset_values",
+    ];
+    const deletes = [
+      "undo_import", "delete_transactions", "unmatch_transfers", "delete_asset", "delete_asset_value", "delete_cash_note", "delete_import",
+    ];
+    const manages = ["add_category", "update_category", "delete_category", "close_month", "reopen_month", "save_cash_note"];
+    for (const [as, expected] of [
+      ["owner", [...reads, ...writes, ...deletes, ...manages]], ["editor", [...reads, ...writes]], ["viewer", reads],
+    ] as const) {
+      role = as;
+      expect((await names()).sort(), as).toEqual([...expected].sort());
+    }
     const denied = await rpc(access_token, "tools/call", { name: "save_import", arguments: { approval: "x" } });
     expect(await denied.text()).toMatch(/not found/i);
   });
@@ -359,7 +372,11 @@ describe("access", () => {
     const { tools } = await result(await rpc(access_token, "tools/list"));
     for (const tool of tools) expect(tool.annotations.title, tool.name).toBeTruthy();
     expect(tools.filter((tool: { annotations: { destructiveHint: boolean } }) => tool.annotations.destructiveHint)
-      .map((tool: { name: string }) => tool.name)).toEqual(["save_import", "undo_import"]);
+      .map((tool: { name: string }) => tool.name)).toEqual([
+        "save_import", "undo_import", "update_transactions", "delete_transactions", "match_transfers", "unmatch_transfers",
+        "update_asset", "delete_asset", "update_asset_values", "delete_asset_value", "update_category", "delete_category",
+        "close_month", "reopen_month", "delete_cash_note", "delete_import",
+      ]);
   });
 });
 

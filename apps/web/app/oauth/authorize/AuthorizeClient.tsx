@@ -12,15 +12,16 @@ type Props = {
   workspaceId: string;
   workspaceName: string;
   email: string;
-  canSave: boolean;
-  canUndo: boolean;
+  canWrite: boolean;
+  canDelete: boolean;
+  canManage: boolean;
   /** The parameters the app sent, checked again when the user allows access. */
   query: string;
   cancelUrl: string;
 };
 
 export default function AuthorizeClient({
-  app, isClaude, place, onDevice, workspaceId, workspaceName, email, canSave, canUndo, query, cancelUrl,
+  app, isClaude, place, onDevice, workspaceId, workspaceName, email, canWrite, canDelete, canManage, query, cancelUrl,
 }: Props) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -57,11 +58,13 @@ export default function AuthorizeClient({
         </p>
         <ul className="connect-list">
           <li>See transactions, spending, accounts and asset values</li>
-          {canSave ? <li>Prepare imports and balances, and save them when you agree</li> : null}
-          {canUndo ? <li>Undo an import when you ask</li> : null}
+          {canWrite ? <li>Add and change transactions, assets, values and imports</li> : null}
+          {canDelete ? <li>Delete transactions, assets, values and imports</li> : null}
+          {canManage ? <li>Manage categories, close months and save cash notes</li> : null}
         </ul>
         <p className="auth-hint">
-          What {app} reads is sent to {isClaude ? "Anthropic" : "the company that runs it, under its own privacy terms"}. You can disconnect at any time in Settings.
+          What {app} reads is sent to {isClaude ? "Anthropic" : "the company that runs it, under its own privacy terms"}. It is asked to check with you before
+          deleting anything. You can disconnect at any time in Settings.
         </p>
         <div className="connect-actions">
           <a className="ghost-btn" href={cancelUrl}>Cancel</a>

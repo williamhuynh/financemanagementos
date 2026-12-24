@@ -38,7 +38,6 @@ beforeEach(async () => {
   vi.mocked(workspaceGuard.requireWorkspacePermission).mockResolvedValue(undefined as any);
 
   const audit = await import("../../../../lib/audit");
-  vi.mocked(audit.writeAuditLog).mockReturnValue(undefined as any);
   vi.mocked(audit.getClientIp).mockReturnValue("127.0.0.1");
 
   // Mock workspace fetch for default currency
@@ -75,7 +74,7 @@ describe("POST /api/transactions", () => {
         import_id: expect.stringMatching(/^manual-/),
         date: "2026-03-03",
         description: "",
-        amount: "-50",
+        amount: "-50.00",
         account_name: "Checking Account",
         direction: "debit",
         category_name: "Uncategorised",
@@ -295,16 +294,9 @@ describe("POST /api/transactions", () => {
     await POST(request);
 
     const audit = await import("../../../../lib/audit");
-    expect(audit.writeAuditLog).toHaveBeenCalledWith(
-      mockDatabases,
-      "test-db",
-      expect.objectContaining({
-        workspace_id: "workspace-123",
-        user_id: "user-123",
-        action: "create",
-        resource_type: "transaction",
-        resource_id: expect.any(String),
-      })
+    expect(audit.logChange).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "workspace-123", source: { ip: "127.0.0.1" } }),
+      "create", "transaction", "txn-123", expect.stringContaining("-50.00")
     );
   });
 

@@ -34,7 +34,7 @@ export async function middleware(request: NextRequest) {
   const isPublicApi =
     pathname.startsWith("/api/health") ||
     pathname.startsWith("/api/invitations/verify");
-  // The Claude connector checks its own access tokens, not the session cookie.
+  // The connector for AI apps checks its own access tokens, not the session cookie.
   const isConnectorRoute =
     ["/api/mcp", "/api/oauth/token", "/api/oauth/register"].includes(pathname) ||
     pathname.startsWith("/.well-known/oauth-");

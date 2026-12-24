@@ -95,8 +95,8 @@ export default function MonthlyCloseClient({
         body: JSON.stringify({ month: summary.selectedMonth })
       });
       if (!response.ok) {
-        const data = (await response.json()) as { detail?: string };
-        throw new Error(data.detail || "Unable to update month status.");
+        const data = (await response.json()) as { error?: string };
+        throw new Error(data.error || "Unable to update month status.");
       }
       router.refresh();
       setActionState("idle");
