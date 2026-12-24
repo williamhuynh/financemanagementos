@@ -4,6 +4,7 @@ import {
   buildRows, checkRunningBalance, inferMapping, isUsableMapping, layoutFingerprint, withDetectedSign,
 } from "./layout";
 import type { Report } from "./progress";
+import { Problem } from "../problem";
 import { flipRows, historyVote, resolveSign, type SignVote } from "./sign";
 import { askForMapping, readPdfText, readStatement, StatementTooSlowError } from "./statement";
 import {
@@ -17,15 +18,19 @@ export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const MAX_ROWS = 5000;
 
 /** A problem with the file that the user can act on. The message is shown to them. */
-export class ImportFileError extends Error {}
+export class ImportFileError extends Problem {
+  constructor(message: string) {
+    super(message, 422);
+  }
+}
 
-type Reading = Pick<DraftFile, "fingerprint" | "mapping" | "balanceCheck" | "questions" | "warnings" | "sample" | "rows"> & {
+export type Reading = Pick<DraftFile, "fingerprint" | "mapping" | "balanceCheck" | "questions" | "warnings" | "sample" | "rows"> & {
   accountHint: string;
 };
 
 export async function processFile(
   ctx: DraftContext, fileName: string, input: Buffer,
-  chosen: { columns?: ColumnMapping["columns"]; match?: AccountMatch } = {},
+  chosen: { columns?: ColumnMapping["columns"]; match?: AccountMatch; check?: (reading: Reading) => void } = {},
   report: Report = () => {}
 ): Promise<Omit<DraftFile, "id">> {
   const fileType = detectType(input);
@@ -38,6 +43,8 @@ export async function processFile(
   if (reading.rows.length > MAX_ROWS) {
     throw new ImportFileError(`This file has more than ${MAX_ROWS} rows. Export a shorter period.`);
   }
+
+  chosen.check?.(reading);
 
   report({ step: "matching" });
   const { accountHint, ...details } = reading;
