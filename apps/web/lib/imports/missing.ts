@@ -1,5 +1,5 @@
 import { loadAssets } from "./balances";
-import { loadRecent, type DraftContext } from "./store";
+import { loadAccounts, type DraftContext } from "./store";
 
 const DAY = 24 * 60 * 60 * 1000;
 const STALE_DAYS = 30;
@@ -11,7 +11,7 @@ export type Missing = { accounts: MissingItem[]; assets: (MissingItem & { id: st
 
 /** What has had no update in the last 30 days, longest wait first. */
 export async function findMissing(ctx: DraftContext, now = Date.now()): Promise<Missing> {
-  const [{ accounts }, assets] = await Promise.all([loadRecent(ctx), loadAssets(ctx)]);
+  const [accounts, assets] = await Promise.all([loadAccounts(ctx), loadAssets(ctx)]);
   const daysSince = (date: string) => (date ? (now - Date.parse(date)) / DAY : Infinity);
   const oldestFirst = (a: MissingItem, b: MissingItem) => a.lastDate.localeCompare(b.lastDate);
   return {

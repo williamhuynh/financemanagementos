@@ -2808,19 +2808,25 @@ export async function getExpenseBreakdown(
   }
 }
 
-export async function getCashFlowWaterfall(
+/** The dashboard's spending and cash flow. Both come from one read, since Appwrite charges for every row. */
+export async function getDashboardMonth(
   workspaceId: string,
   homeCurrency = "AUD",
   selectedMonth?: string
-): Promise<CashFlowWaterfall> {
+): Promise<{ breakdown: ExpenseBreakdown; cashFlow: CashFlowWaterfall }> {
+  const empty = () => ({
+    breakdown: buildExpenseBreakdown([], homeCurrency, selectedMonth),
+    cashFlow: buildEmptyCashFlowWaterfall(selectedMonth)
+  });
   const serverClient = getServerAppwrite();
   if (!serverClient) {
-    return buildEmptyCashFlowWaterfall(selectedMonth);
+    return empty();
   }
 
   try {
     const rollingOptions = buildRollingMonthOptions(12);
     const { selected } = resolveMonthSelection(rollingOptions, selectedMonth);
+    // Cash flow is compared with the month before. Spending ignores those rows.
     const { startDate, endDate } = getDateRangeISO(selected, true);
 
     const [transactions, transferPairIds] = await Promise.all([
@@ -2832,9 +2838,12 @@ export async function getCashFlowWaterfall(
       (txn) => !transferPairIds.has(txn.id)
     );
 
-    return buildCashFlowWaterfall(filteredTransactions, homeCurrency, selected, rollingOptions);
+    return {
+      breakdown: buildExpenseBreakdown(filteredTransactions, homeCurrency, selected, rollingOptions),
+      cashFlow: buildCashFlowWaterfall(filteredTransactions, homeCurrency, selected, rollingOptions)
+    };
   } catch (error) {
-    return buildEmptyCashFlowWaterfall(selectedMonth);
+    return empty();
   }
 }
 

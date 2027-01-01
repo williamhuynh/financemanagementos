@@ -1,8 +1,7 @@
 import { redirect } from "next/navigation";
 import {
   getAssetOverview,
-  getCashFlowWaterfall,
-  getExpenseBreakdown
+  getDashboardMonth
 } from "../../../lib/data";
 import { getApiContext } from "../../../lib/api-auth";
 import DashboardClient from "./DashboardClient";
@@ -26,10 +25,9 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   const homeCurrency = context.currency;
 
   // Fetch all dashboard data in parallel instead of sequentially
-  const [assetOverview, breakdown, cashFlow] = await Promise.all([
+  const [assetOverview, { breakdown, cashFlow }] = await Promise.all([
     getAssetOverview(context.workspaceId, homeCurrency),
-    getExpenseBreakdown(context.workspaceId, homeCurrency, resolvedSearchParams?.month),
-    getCashFlowWaterfall(context.workspaceId, homeCurrency, resolvedSearchParams?.month),
+    getDashboardMonth(context.workspaceId, homeCurrency, resolvedSearchParams?.month),
   ]);
   const spendByCategory = breakdown.categories;
   const availableCategories = spendByCategory.map((category) => category.name);

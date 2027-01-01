@@ -8,7 +8,7 @@ import { commitDraft, undoDraft } from "../imports/commit";
 import { findMissing } from "../imports/missing";
 import { WORK_BUDGET_MS } from "../imports/route-helpers";
 import {
-  deleteDraftFiles, findOpenDraft, getDraft, loadCategories, loadDraftContents, loadRecent, type DraftContext,
+  deleteDraftFiles, findOpenDraft, getDraft, loadAccounts, loadCategories, loadDraftContents, type DraftContext,
 } from "../imports/store";
 import { centsToAmount } from "../imports/values";
 import { ImportDraftUpdateSchema } from "../validations";
@@ -213,8 +213,8 @@ async function openDraft(ctx: DraftContext) {
 }
 
 async function listAccountsAndAssets(ctx: ApiContext) {
-  const [{ accounts }, assets, categories, overview] = await Promise.all([
-    loadRecent(ctx), loadAssets(ctx), loadCategories(ctx), getAssetOverview(ctx.workspaceId, ctx.currency),
+  const [accounts, assets, categories, overview] = await Promise.all([
+    loadAccounts(ctx), loadAssets(ctx), loadCategories(ctx), getAssetOverview(ctx.workspaceId, ctx.currency),
   ]);
   return {
     accounts: accounts.map(({ name, owner, lastDate }) => ({ name, owner, last_transaction: lastDate })),

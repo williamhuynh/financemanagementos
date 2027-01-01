@@ -4,7 +4,7 @@ import { SYSTEM_CATEGORIES } from "../categories";
 import { COLLECTIONS } from "../collection-names";
 import { isFuture } from "../imports/balances";
 import { MAX_DESCRIPTION, normaliseText } from "../imports/duplicates";
-import { accountOf, isAppwriteError, listAll, listTransactions, loadCategories, loadRecent, type Document } from "../imports/store";
+import { accountOf, isAppwriteError, listAll, listTransactions, loadAccounts, loadCategories, type Document } from "../imports/store";
 import { centsToAmount, parseCents, parseIsoDate } from "../imports/values";
 import { Problem } from "../problem";
 import type { ApiContext } from "../workspace-types";
@@ -122,7 +122,7 @@ const rowKey = (account: string, date: string, cents: number, description: strin
 export async function addTransactions(
   ctx: ApiContext, rows: NewTransaction[], { newAccount = false, allowDuplicates = false } = {}
 ) {
-  const [{ accounts }, categories] = await Promise.all([loadRecent(ctx), loadCategories(ctx)]);
+  const [accounts, categories] = await Promise.all([loadAccounts(ctx), loadCategories(ctx)]);
   const ready = rows.map((row): NewTransaction => {
     const date = parseIsoDate(row.date);
     if (!date) throw new Problem(`${row.date} is not a real date.`);

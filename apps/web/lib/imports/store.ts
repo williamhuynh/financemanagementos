@@ -277,7 +277,7 @@ export async function loadStored(
  * and as `past` those with a category the user has accepted.
  */
 export async function loadRecent(ctx: DraftContext): Promise<{
-  accounts: (Account & { lastDate: string })[]; past: PastTransaction[]; history: PastTransaction[];
+  accounts: KnownAccount[]; past: PastTransaction[]; history: PastTransaction[];
 }> {
   const docs = await listAll(ctx.databases, ctx.config.databaseId, COLLECTIONS.TRANSACTIONS, [
     Query.equal("workspace_id", ctx.workspaceId), Query.orderDesc("$createdAt"),
@@ -285,7 +285,7 @@ export async function loadRecent(ctx: DraftContext): Promise<{
   // Newest first by real date, because older rows are stored as DD/MM/YYYY.
   const dateOf = (doc: Document) => parseIsoDate(String(doc.date ?? "")) ?? "";
   docs.sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
-  const accounts = new Map<string, Account & { lastDate: string }>();
+  const accounts = new Map<string, KnownAccount>();
   const past: PastTransaction[] = [];
   const history: PastTransaction[] = [];
   for (const doc of docs) {
@@ -300,6 +300,50 @@ export async function loadRecent(ctx: DraftContext): Promise<{
     if (!doc.needs_review) past.push(transaction);
   }
   return { accounts: [...accounts.values()].sort((a, b) => a.name.localeCompare(b.name)), past, history };
+}
+
+export type KnownAccount = Account & { lastDate: string };
+
+/**
+ * Every account with a saved transaction, and its latest one. Appwrite charges
+ * for each row returned, so this steps from one account name to the next,
+ * reading only the newest row of each, instead of reading the transactions.
+ */
+export async function loadAccounts(ctx: DraftContext): Promise<KnownAccount[]> {
+  const inWorkspace = Query.equal("workspace_id", ctx.workspaceId);
+  const newestOfEach = async (field: "source_account" | "account_name", filters: string[] = []) => {
+    const rows: Document[] = [];
+    for (let name = ""; ;) {
+      const { documents: [row] } = await ctx.databases.listDocuments(ctx.config.databaseId, COLLECTIONS.TRANSACTIONS, [
+        inWorkspace, ...filters,
+        // Only dates stored as YYYY-MM-DD sort by time. The rest are read below.
+        Query.greaterThanEqual("date", "2000-01-01"), Query.lessThanEqual("date", "2099-12-31"),
+        Query.greaterThan(field, name),
+        Query.orderAsc(field), Query.orderDesc("date"), Query.orderDesc("$createdAt"), Query.limit(1),
+      ]) as { documents: Document[] };
+      if (!row) return rows;
+      rows.push(row);
+      name = String(row[field]);
+    }
+  };
+  const found = await Promise.all([
+    newestOfEach("source_account"),
+    // Rows without a source account go by their account name, as in accountOf.
+    newestOfEach("account_name", [Query.or([Query.isNull("source_account"), Query.equal("source_account", "")])]),
+    listAll(ctx.databases, ctx.config.databaseId, COLLECTIONS.TRANSACTIONS, [
+      inWorkspace, Query.contains("date", ["/"]), Query.orderDesc("$createdAt"),
+    ], RECENT_LIMIT),
+  ]);
+
+  const accounts = new Map<string, KnownAccount>();
+  for (const doc of found.flat()) {
+    const name = accountOf(doc);
+    const lastDate = parseIsoDate(String(doc.date ?? "")) ?? "";
+    const known = accounts.get(name);
+    if (!name || name === "Unassigned" || (known && known.lastDate >= lastDate)) continue;
+    accounts.set(name, { name, owner: String(doc.source_owner || "Joint"), lastDate });
+  }
+  return [...accounts.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export async function loadCategories(ctx: DraftContext): Promise<string[]> {

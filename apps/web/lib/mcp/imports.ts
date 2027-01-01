@@ -3,7 +3,7 @@ import { UNCATEGORISED } from "../imports/types";
 import { processFile, type Reading } from "../imports/process-file";
 import { reviewDraft } from "../imports/review";
 import {
-  addDraftFile, addScreenshot, createDraft, findLastSaved, findOpenDraft, hasDraftFile, loadCategories, loadDraftContents, loadRecent,
+  addDraftFile, addScreenshot, createDraft, findLastSaved, findOpenDraft, hasDraftFile, loadAccounts, loadCategories, loadDraftContents,
   saveScreenshot, uploadId, type DraftContext,
 } from "../imports/store";
 import type { ApiContext } from "../workspace-types";
@@ -60,8 +60,8 @@ export async function describeImport(ctx: DraftContext, page?: RowPage) {
     const last = await findLastSaved(ctx);
     return { import: null, last_saved_import_id: last?.id ?? null };
   }
-  const [{ review }, categories, { accounts }] = await Promise.all([
-    reviewDraft(ctx, draft), loadCategories(ctx), loadRecent(ctx),
+  const [{ review }, categories, accounts] = await Promise.all([
+    reviewDraft(ctx, draft), loadCategories(ctx), loadAccounts(ctx),
   ]);
   const assets = new Map(review.assets.map((asset) => [asset.id, asset]));
   const chosen = page && review.files.find((file) => file.id === page.fileId);
