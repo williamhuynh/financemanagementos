@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { markDuplicates } from "./duplicates";
 import { dateRange } from "./process-file";
+import { approvedContent } from "./row-edits";
 import { loadAssets, reviewScreenshots, type ReviewScreenshot } from "./balances";
 import { loadDraftContents, loadStored, type Draft, type DraftContext, type DraftFile } from "./store";
 import type { ReviewRow } from "./types";
@@ -31,7 +32,6 @@ export async function reviewDraft(ctx: DraftContext, draft: Draft) {
     loadAssets(ctx, draft.id),
   ]);
   const shots = reviewScreenshots(screenshots, assets);
-  const balances = shots.flatMap((shot) => shot.balances.filter((balance) => balance.include).map((balance) => ({ shot, balance })));
 
   const marked = markDuplicates(stored, files.map((file) => ({
     // Until its account is known, a file is compared with nothing else.
@@ -40,20 +40,14 @@ export async function reviewDraft(ctx: DraftContext, draft: Draft) {
   })));
   const reviewed = files.map((file, i) => ({ ...file, rows: marked[i].rows }));
 
-  const approved: unknown[] = reviewed.flatMap((file): unknown[] => [
-    [file.id, file.account, file.owner],
-    ...file.rows.filter((row) => row.include).map((row) => [row.index, row.date, row.amountCents, row.category]),
-  ]);
-  approved.push(...balances.map(({ shot, balance }) =>
-    [shot.id, balance.index, balance.assetId, balance.valueCents, balance.currency, balance.date]));
   const review: Review = {
     draft,
     screenshots: shots,
     assets: assets.map(({ id, name, currency }) => ({ id, name, currency })),
-    balanceCount: balances.length,
+    balanceCount: shots.flatMap((shot) => shot.balances).filter((balance) => balance.include).length,
     files: reviewed.map(({ hints: _hints, fingerprint: _fingerprint, ...file }) => file),
     saveCount: reviewed.reduce((sum, file) => sum + file.rows.filter((row) => row.include).length, 0),
-    approval: createHash("sha256").update(JSON.stringify(approved)).digest("hex"),
+    approval: createHash("sha256").update(approvedContent({ files: reviewed, screenshots: shots })).digest("hex"),
   };
   return { review, files: reviewed, assets };
 }

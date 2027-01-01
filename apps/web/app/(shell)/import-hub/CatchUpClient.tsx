@@ -6,6 +6,7 @@ import type { Review } from "../../../lib/imports/review";
 import type { BalanceChange } from "../../../lib/imports/balances";
 import type { Missing } from "../../../lib/imports/missing";
 import { PROGRESS_TYPE, readProgress, type ImportProgress, type Report } from "../../../lib/imports/progress";
+import { applyRowEdits, approvedContent, mergeRowChanges, type RowEdit } from "../../../lib/imports/row-edits";
 import { isImageFile, shrinkImage } from "../../../lib/imports/shrink-image";
 import type { ColumnMapping } from "../../../lib/imports/types";
 import CatchUpFile, { type FileChange } from "./CatchUpFile";
@@ -20,10 +21,16 @@ type Saved = { draftId: string; what: string; hasTransactions: boolean; undone: 
 const PARALLEL_UPLOADS = 3;
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
+/** The server understood the request and said no, so sending it again cannot help. */
+class Refused extends Error {}
+const REFUSED = [400, 404, 409];
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await apiFetch(url, { cache: "no-store", ...init });
   const payload = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.error ?? "Something went wrong. Try again.");
+  if (!response.ok) {
+    throw new (REFUSED.includes(response.status) ? Refused : Error)(payload?.error ?? "Something went wrong. Try again.");
+  }
   return payload as T;
 }
 
@@ -76,6 +83,9 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
   const starting = useRef<Promise<string> | null>(null);
   const nextKey = useRef(0);
   const latestLoad = useRef(0);
+  /** Row choices already on screen that the last loaded review does not include, oldest first. */
+  const edits = useRef<(RowEdit & { sent: boolean })[]>([]);
+  const sending = useRef<Promise<void> | null>(null);
   /** Dropped files by draft file ID, so columns can be corrected without dropping again. */
   const originals = useRef(new Map<string, File>());
   /** Screenshots by draft file ID, shown from this browser because they are never stored. */
@@ -84,9 +94,22 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
   const load = useCallback(async () => {
     if (!draftId.current) return;
     const turn = ++latestLoad.current;
+    const included = new Set(edits.current.filter((edit) => edit.sent));
     const review = await request<ReviewData>(`/api/import-drafts/${draftId.current}`);
     // A slower, older response must not replace a newer one.
-    if (turn === latestLoad.current) setData(review);
+    if (turn !== latestLoad.current) return;
+    edits.current = edits.current.filter((edit) => !included.has(edit));
+    const current = applyRowEdits(review, edits.current);
+    setData(current);
+    return current;
+  }, []);
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (edits.current.some((edit) => !edit.sent)) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
   const loadMissing = useCallback(() => {
@@ -155,11 +178,50 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
     void readFiles(items);
   };
 
+  /**
+   * Send row choices one request at a time, because the server rewrites the whole
+   * file for each. Choices made during a request go together in the next one.
+   */
+  const sendEdits = () => {
+    const work = async () => {
+      for (let next = edits.current.find((edit) => !edit.sent); next; next = edits.current.find((edit) => !edit.sent)) {
+        const { fileId } = next;
+        const batch = edits.current.filter((edit) => !edit.sent && edit.fileId === fileId);
+        try {
+          await request(`/api/import-drafts/${draftId.current}`, {
+            method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ fileId, rows: mergeRowChanges(batch) }),
+          });
+        } catch (reason) {
+          if (!(reason instanceof Refused)) {
+            throw new Error("Your last changes are not saved yet. They will be sent again with your next change, or when you save.");
+          }
+          // The next review loaded replaces these on screen, and saving waits for one.
+          batch.forEach((edit) => { edit.sent = true; });
+          await load().catch(() => {});
+          throw reason;
+        }
+        batch.forEach((edit) => { edit.sent = true; });
+      }
+    };
+    sending.current ??= work().finally(() => { sending.current = null; });
+    return sending.current;
+  };
+
+  /** Show a row choice straight away and save it in the background. */
+  const editRows = (fileId: string, rows: RowEdit["rows"]) => {
+    const edit = { fileId, rows, sent: false };
+    edits.current.push(edit);
+    setData((current) => current && applyRowEdits(current, [edit]));
+    setError("");
+    sendEdits().catch((reason) => setError(messageOf(reason)));
+  };
+
   /** Run one change at a time, then show the server's view of the result. */
   const change = async (action: () => Promise<unknown>) => {
     setBusy("updating");
     setError("");
     try {
+      await sendEdits();
       await action();
     } catch (reason) {
       setError(messageOf(reason));
@@ -184,6 +246,7 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
 
   const reset = () => {
     latestLoad.current += 1;
+    edits.current = [];
     draftId.current = null;
     originals.current.clear();
     Object.values(previews).forEach((url) => URL.revokeObjectURL(url));
@@ -197,6 +260,9 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
     setBusy("updating");
     setError("");
     try {
+      // Unsent choices no longer matter, but a request on its way must finish first.
+      edits.current.forEach((edit) => { edit.sent = true; });
+      await sending.current?.catch(() => {});
       await request(`/api/import-drafts/${draftId.current}`, { method: "DELETE" });
       reset();
     } catch (reason) {
@@ -222,7 +288,17 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
     setSaving({ step: "saving", total: data.saveCount });
     setError("");
     try {
-      await runUntilDone(`/api/import-drafts/${id}/commit`, { approval: data.approval }, setSaving);
+      await sendEdits();
+      let { approval } = data;
+      if (edits.current.length > 0) {
+        // The approval is for the review before these choices, so get one for what is on screen.
+        const latest = await load();
+        if (!latest || approvedContent(latest) !== approvedContent(data)) {
+          throw new Error("Something changed since you reviewed this. Check it again.");
+        }
+        approval = latest.approval;
+      }
+      await runUntilDone(`/api/import-drafts/${id}/commit`, { approval }, setSaving);
       reset();
       setSaved({ draftId: id, what: describe(data), hasTransactions: data.saveCount > 0, undone: false });
       loadMissing();
@@ -329,7 +405,7 @@ export default function CatchUpClient({ ownerOptions }: { ownerOptions: string[]
           ownerOptions={ownerOptions}
           disabled={busy !== null || isResuming}
           canFixColumns={originals.current.has(file.id)}
-          onChange={(body) => void updateFile(file.id, body)}
+          onChange={({ rows, ...body }) => (rows ? editRows(file.id, rows) : void updateFile(file.id, body))}
           onRemove={() => void removeFile(file.id)}
           onFixColumns={(columns) => void fixColumns(file.id, columns)}
         />
