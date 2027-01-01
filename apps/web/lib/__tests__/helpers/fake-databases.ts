@@ -9,6 +9,10 @@ function matches(doc: Doc, { method, attribute = "", values = [] }: ParsedQuery)
   const value = String(doc[attribute] ?? "");
   switch (method) {
     case "equal": return values.includes(doc[attribute]);
+    case "isNull": return doc[attribute] == null;
+    // As in SQL, nothing is greater than or less than a missing value. Agrees with the sort order below.
+    case "greaterThan": return doc[attribute] != null && value.localeCompare(String(values[0])) > 0;
+    case "lessThan": return doc[attribute] != null && value < String(values[0]);
     case "greaterThanEqual": return value >= String(values[0]);
     case "lessThanEqual": return value <= String(values[0]);
     case "contains": return values.some((part) => value.includes(String(part)));
@@ -22,6 +26,8 @@ export class FakeDatabases {
   readonly collections = new Map<string, Doc[]>();
   /** Set to make a write fail, e.g. to imitate a dropped connection. */
   beforeCreate: ((collection: string, id: string) => void) | null = null;
+  /** Documents returned, which is what Appwrite charges for. An empty result counts as one. */
+  reads = 0;
   private clock = 0;
 
   all(collection: string): Doc[] {
@@ -54,20 +60,26 @@ export class FakeDatabases {
   async listDocuments(_db: string, collection: string, queries: string[] = []) {
     let docs = [...this.all(collection)];
     let limit = 25;
+    let offset = 0;
     let cursor: unknown;
+    const orders: ((a: Doc, b: Doc) => number)[] = [];
     for (const query of queries.map((text) => JSON.parse(text) as ParsedQuery)) {
       const { method, attribute = "", values = [] } = query;
       const compare = (a: Doc, b: Doc) => String(a[attribute] ?? "").localeCompare(String(b[attribute] ?? ""));
       if (matches({ $id: "", $createdAt: "" }, query) !== null) docs = docs.filter((doc) => matches(doc, query));
-      else if (method === "orderAsc") docs.sort(compare);
-      else if (method === "orderDesc") docs.sort((a, b) => compare(b, a));
+      else if (method === "orderAsc") orders.push(compare);
+      else if (method === "orderDesc") orders.push((a, b) => compare(b, a));
       else if (method === "limit") limit = Number(values[0]);
+      else if (method === "offset") offset = Number(values[0]);
       else if (method === "cursorAfter") cursor = values[0];
       else throw failure(400, `Unsupported query: ${method}`);
     }
+    docs.sort((a, b) => orders.reduce((result, order) => result || order(a, b), 0));
     const total = docs.length;
     if (cursor) docs = docs.slice(docs.findIndex((doc) => doc.$id === cursor) + 1);
-    return { total, documents: structuredClone(docs.slice(0, limit)) };
+    const documents = structuredClone(docs.slice(offset, offset + limit));
+    this.reads += Math.max(1, documents.length);
+    return { total, documents };
   }
 
   private find(collection: string, id: string): Doc {

@@ -4,7 +4,7 @@ import { updateDraft } from "../../../../lib/imports/answers";
 import { reviewDraft } from "../../../../lib/imports/review";
 import { errorResponse, withDraft } from "../../../../lib/imports/route-helpers";
 import {
-  clearDraft, deleteDraftFiles, loadCategories, loadDraftContents, loadRecent, setDraftStatus,
+  clearDraft, deleteDraftFiles, loadAccounts, loadCategories, loadDraftContents, setDraftStatus,
 } from "../../../../lib/imports/store";
 import { ImportDraftUpdateSchema, validateBody } from "../../../../lib/validations";
 
@@ -15,8 +15,8 @@ type Params = { params: Promise<{ id: string }> };
 /** Everything the review screen needs. */
 export async function GET(request: Request, { params }: Params) {
   return withDraft(request, params, "write", DATA_RATE_LIMITS.read, async (ctx, draft) => {
-    const [{ review }, { accounts }, categories] = await Promise.all([
-      reviewDraft(ctx, draft), loadRecent(ctx), loadCategories(ctx),
+    const [{ review }, accounts, categories] = await Promise.all([
+      reviewDraft(ctx, draft), loadAccounts(ctx), loadCategories(ctx),
     ]);
     return NextResponse.json({ ...review, accounts: accounts.map(({ name }) => name), categories });
   });
