@@ -191,4 +191,107 @@ describe("CatchUpClient", () => {
     const patch = vi.mocked(apiFetch).mock.calls.find(([, init]) => init?.method === "PATCH");
     expect(JSON.parse(String(patch![1]!.body)).rows).toEqual([{ index: 0, category: "Food" }, { index: 1, category: "Food" }]);
   });
+
+  describe("choosing categories", () => {
+    const row = reviewFile().rows[0];
+    const patches = () => vi.mocked(apiFetch).mock.calls.filter(([, init]) => init?.method === "PATCH")
+      .map(([, init]) => JSON.parse(String(init!.body)));
+    const reviews = () => calls().filter((call) => call === "GET /api/import-drafts/d1").length;
+    const choose = (shop: string, category: string) =>
+      fireEvent.change(screen.getByLabelText(`Category for ${shop}`), { target: { value: category } });
+    /** Holds each PATCH until it is answered, then changes what the server holds. */
+    const holdPatches = () => {
+      const held: ((status?: number) => void)[] = [];
+      const usual = vi.mocked(apiFetch).getMockImplementation()!;
+      vi.mocked(apiFetch).mockImplementation((input, init) => {
+        if (init?.method !== "PATCH") return usual(input, init);
+        const { rows } = JSON.parse(String(init.body)) as { rows: { index: number; category: string }[] };
+        return new Promise((resolve) => held.push((status = 200) => {
+          if (status === 200) {
+            files = files.map((file) => ({ ...file, rows: file.rows.map((item) => ({ ...item, ...rows.find(({ index }) => index === item.index) })) }));
+          }
+          resolve(new Response(JSON.stringify(status === 200 ? { ok: true } : { error: "Unknown category." }), { status }));
+        }));
+      });
+      return held;
+    };
+    const start = async () => {
+      files = [reviewFile({ rows: ["Coffee", "Train", "Books"].map((description, index) => ({ ...row, index, description, category: "Uncategorised" })) })];
+      const held = holdPatches();
+      render(<CatchUpClient ownerOptions={["Joint"]} />);
+      const summary = await screen.findByText("All new transactions (3)");
+      const group = summary.closest("details")!;
+      group.open = true;
+      fireEvent(group, new Event("toggle"));
+      await screen.findByLabelText("Category for Coffee");
+      return held;
+    };
+
+    it("shows each choice at once, without locking or reloading the list", async () => {
+      const held = await start();
+      choose("Coffee", "Food");
+      expect(screen.getByLabelText("Category for Coffee")).toHaveValue("Food");
+      expect(screen.getByLabelText("Category for Train")).toBeEnabled();
+      choose("Train", "Food");
+      choose("Books", "Food");
+      expect(patches()).toHaveLength(1);
+      held[0]();
+      // The two made while the first was on its way go together.
+      await waitFor(() => expect(patches()).toHaveLength(2));
+      expect(patches()[1]).toEqual({ fileId: "f1", rows: [{ index: 1, category: "Food" }, { index: 2, category: "Food" }] });
+      held[1]();
+      expect(reviews()).toBe(1);
+    });
+
+    it("saves only after every choice has arrived, with a fresh approval", async () => {
+      const held = await start();
+      choose("Coffee", "Food");
+      fireEvent.click(screen.getByRole("button", { name: "Save 3 transactions" }));
+      expect(calls().some((call) => call.endsWith("/commit"))).toBe(false);
+      held[0]();
+      expect(await screen.findByText("Saved 3 transactions.")).toBeInTheDocument();
+      expect(reviews()).toBe(2);
+    });
+
+    it("does not save when the server holds something else", async () => {
+      const held = await start();
+      choose("Coffee", "Food");
+      held[0]();
+      await waitFor(() => expect(files[0].rows[0].category).toBe("Food"));
+      files = [{ ...files[0], rows: files[0].rows.slice(0, 2) }];
+      fireEvent.click(screen.getByRole("button", { name: "Save 3 transactions" }));
+      expect(await screen.findByText(/Something changed since you reviewed this/)).toBeInTheDocument();
+      expect(calls().some((call) => call.endsWith("/commit"))).toBe(false);
+    });
+
+    it("keeps a choice when a review from before it arrives late", async () => {
+      const held = await start();
+      choose("Coffee", "Food");
+      drop("more.csv");
+      expect(await screen.findByRole("button", { name: "Save 4 transactions" })).toBeInTheDocument();
+      expect(screen.getAllByLabelText("Category for Coffee")[0]).toHaveValue("Food");
+      held[0]();
+    });
+
+    it("keeps unsent choices after a failure and sends them with the next one", async () => {
+      const held = await start();
+      choose("Coffee", "Food");
+      held[0](500);
+      expect(await screen.findByText(/not saved yet/)).toBeInTheDocument();
+      expect(screen.getByLabelText("Category for Coffee")).toHaveValue("Food");
+      choose("Train", "Food");
+      await waitFor(() => expect(patches()).toHaveLength(2));
+      expect(patches()[1].rows).toEqual([{ index: 0, category: "Food" }, { index: 1, category: "Food" }]);
+      held[1]();
+      await waitFor(() => expect(screen.queryByText(/not saved yet/)).not.toBeInTheDocument());
+    });
+
+    it("goes back to the saved category when a choice is refused", async () => {
+      const held = await start();
+      choose("Coffee", "Food");
+      held[0](400);
+      expect(await screen.findByText("Unknown category.")).toBeInTheDocument();
+      expect(screen.getByLabelText("Category for Coffee")).toHaveValue("Uncategorised");
+    });
+  });
 });

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { ReviewFile } from "../../../lib/imports/review";
 import type { ColumnMapping, ColumnType, ReviewRow } from "../../../lib/imports/types";
+import type { RowChange } from "../../../lib/imports/row-edits";
 import { findWorthALook } from "../../../lib/imports/worth-a-look";
 import CatchUpRows, { formatAmount } from "./CatchUpRows";
 import CatchUpWorthALook from "./CatchUpWorthALook";
@@ -12,7 +13,7 @@ export type FileChange = {
   owner?: string;
   positiveMeans?: "in" | "out";
   swapSign?: true;
-  rows?: { index: number; include?: boolean; category?: string }[];
+  rows?: RowChange[];
 };
 
 type Props = {
